@@ -606,7 +606,7 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;bac
     brokenBlocked: "Gespeicherte Daten sind unlesbar. Es wird nicht gespeichert.",
     micUnsupported: "Mikrofon wird nicht unterstützt (HTTPS und aktueller Browser nötig)",
     micDenied: "Kein Zugriff auf das Mikrofon. Bitte im Browser erlauben.",
-    noGame: "Noch kein Spiel beendet.",
+    micLost: "Verbindung zum Mikrofon verloren",
     storageTitle: "Speicher",
     settingsTitle: "Einstellungen",
     storageOk: "Wird nur lokal auf diesem Gerät gespeichert",   /* reiner Text, kommt auch per textContent vor */
@@ -742,7 +742,10 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;bac
        });
        const d = st.load();  st.save(d);  st.remove();
      Unlesbare Daten werden vor dem Ersetzen unter "<key>.defekt" aufbewahrt.
+     Ältere Sicherungen werden nie überschrieben (dann "<key>.defekt2" usw.).
      Klappt das nicht, wird für diesen Schlüssel nicht gespeichert.
+     st.remove() löscht die Daten samt allen Sicherungen.
+     st.watch(() => ...) meldet Änderungen aus anderen Tabs: dort neu laden und zeichnen.
      Es gibt keine Versionen. Ohne daily wird das Format unverändert gespeichert.
      Es gibt keine Migration: Wer das Format ändert, nimmt einen neuen Schlüsselnamen
      (ohne Versionsnummer im Namen). Alter Fortschritt darf verschwinden.
@@ -797,13 +800,22 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;bac
       const clone = v => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
       const wrap = data => opts.daily ? { _day: dayKey(), data } : data;
       let blocked = false;   /* true: Original nicht gesichert, also nicht überschreiben */
+      const BACKUPS = [".defekt", ".defekt2", ".defekt3", ".defekt4", ".defekt5"].map(s => key + s);
       function keepBroken(raw) {
-        try { localStorage.setItem(key + ".defekt", raw); }
-        catch (e) { blocked = true; store.ok = false; }
+        try {
+          /* schon gesichert? Sonst der erste freie Platz. Alles belegt: nicht speichern. */
+          if (!BACKUPS.some(k => localStorage.getItem(k) === raw)) {
+            const free = BACKUPS.find(k => localStorage.getItem(k) === null);
+            if (free) localStorage.setItem(free, raw);
+            else blocked = true;
+          }
+        } catch (e) { blocked = true; }
+        if (blocked) store.ok = false;
         if (document.body) toast(blocked ? TEXT.brokenBlocked : TEXT.brokenKept, "warn", 6000);
       }
       return {
         load() {
+          blocked = false;
           let raw = null;
           try { raw = localStorage.getItem(key); } catch (e) { return clone(opts.defaults); }
           if (raw == null) return clone(opts.defaults);
@@ -829,7 +841,18 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;bac
           catch (e) { store.ok = false; return false; }
           return store.save(key, wrap(p), opts);
         },
-        remove() { blocked = false; store.remove(key + ".defekt"); return store.remove(key); }
+        remove() { blocked = false; BACKUPS.forEach(store.remove); return store.remove(key); },
+        /* Anderer Tab hat gespeichert oder gelöscht (auch: Seite kommt aus dem Zurück-Cache) */
+        watch(fn) {
+          const changed = () => {
+            disarm();   /* eine offene Sicherheitsabfrage könnte sonst einen anderen Eintrag treffen */
+            const typed = [...document.querySelectorAll("#app input[type=text]")].map(i => [i.id, i.value]);
+            fn();
+            typed.forEach(([id, v]) => { const i = id && document.getElementById(id); if (i) i.value = v; });
+          };
+          window.addEventListener("storage", e => { if (e.key === key || e.key === null) changed(); });
+          window.addEventListener("pageshow", e => { if (e.persisted) changed(); });
+        }
       };
     }
   };
@@ -1253,6 +1276,15 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;bac
           running = true;
           wake.on();
           o.onStart(analyser, new Float32Array(o.fftSize), ctx.sampleRate);
+          /* Mikrofon abgezogen oder Freigabe entzogen: Messung beenden */
+          const own = stream;
+          const lost = () => {
+            if (stream !== own || !running) return;
+            mic.stop();
+            toast(TEXT.micLost, "warn", 5000);
+          };
+          own.getTracks().forEach(t => t.addEventListener("ended", lost));
+          if (own.getTracks().some(t => t.readyState === "ended")) lost();
         } catch (e) {
           release();
           toast(TEXT.micDenied, "warn", 5000);
@@ -1435,14 +1467,12 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;bac
          points: true       zeigt Punkte ("PKT")
          locked: true       "· gesperrt", keine Eingabe, kein Löschen
          min, max           Standard 3 und 20 (max gilt für Hinzufügen)
-         empty: "Text"      Text bei leerer Liste
          hint: "Text"       kleiner Hinweis unter der Liste
        }
        Name doppelt, leer und Höchstzahl prüft common.js selbst.
        Die Mindestzahl prüfst du vor dem Start mit App.checkPlayers(n, min, max). */
     playerCard(o) {
       activePlayers = o;
-      const min = o.min == null ? CFG.minPlayers : o.min;
       const n = o.players.length;
       const rows = n ? o.players.map((p, i) => {
         const name = typeof p === "string" ? p : p.name;
@@ -1450,7 +1480,7 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;bac
         const del = o.locked ? "" :
           `<button class="icon" data-a="player-del" data-leave=".player" data-i="${i}"${o.points && p.points ? " data-confirm" : ""} aria-label="Entfernen">${icon("close")}</button>`;
         return `<div class="player">${ui.avatar(name)}<div class="grow pname">${escHtml(name)}</div>${pts}${del}</div>`;
-      }).join("") : ui.empty(o.empty || `Noch keine Spieler. Füge mindestens ${min} hinzu.`);
+      }).join("") : "";
       const form = o.locked ? "" : ui.addForm("addForm", "nameInput", CFG.maxName);
       return ui.card(`${TEXT.playersTitle} (${n})${o.locked ? " · gesperrt" : ""}`,
         form + rows + (o.hint ? ui.hint(o.hint) : ""));
@@ -1471,12 +1501,10 @@ input[type=range]::-moz-range-thumb{width:30px;height:30px;border-radius:50%;bac
         : ui.btn(":play: Spiel starten", { big: true, block: true, action: "start" })) + `</div>`;
     },
 
-    /* Karte "Letztes Ergebnis". r: null oder { value, label, chips: [[text, cls]] } */
+    /* Karte "Letztes Ergebnis". ohne r keine Karte; r: { value, label, chips: [[text, cls]] } */
     lastResult(r) {
-      return ui.card("Letztes Ergebnis", r
-        ? `<div class="lastbig"><div class="num">${esc(r.value)}</div><div class="lbl">${esc(r.label)}</div></div>` +
-          `<div class="chips">${r.chips.map(c => ui.chip(c[0], c[1])).join("")}</div>`
-        : ui.empty(TEXT.noGame));
+      return !r ? "" : ui.card("Letztes Ergebnis", `<div class="lastbig"><div class="num">${esc(r.value)}</div><div class="lbl">${esc(r.label)}</div></div>` +
+          `<div class="chips">${r.chips.map(c => ui.chip(c[0], c[1])).join("")}</div>`);
     },
 
     /* "Zug zurück" (Aktion "undo") und "Neues Spiel" (Aktion "newgame") samt Speicherhinweis */

@@ -1,0 +1,410 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Dehnen</title>
+<!-- Gemeinsame Bausteine (muss das ERSTE Skript sein) -->
+<script src="../common.js" data-icon="stretch"></script>
+<style>
+  /* Nur seiteneigenes CSS – alles andere kommt aus common.js */
+  .head{text-align:center;margin-bottom:var(--sp-14)}
+  .bar{height:8px;background:var(--card2);border:1px solid var(--line);border-radius:var(--r-pill);overflow:hidden}
+  .bar>div{height:100%;width:100%;background:var(--ok);transform-origin:left center;transform:scaleX(0);will-change:transform;transition:transform .5s ease}
+  .figure{padding:var(--sp-10) var(--sp-10) 0;text-align:center}
+  .figure svg{width:100%;height:auto;max-height:32vh;display:block}
+  .timer{text-align:center}
+  .phase{font-size:var(--fs-text);color:var(--muted);font-weight:600;min-height:1.3em}
+  .time{font-size:68px;font-weight:900;font-variant-numeric:tabular-nums;line-height:1.1;margin:2px 0 var(--sp-10);white-space:nowrap}
+  /* Jede Ziffer steht in einer Box mit der Breite der breitesten Ziffer (wird per Skript gemessen) */
+  .time .dg{display:inline-block;width:var(--dw,.62em);text-align:center}
+  .time.prep{color:var(--warn)}
+  .time.wechsel{color:var(--a1)}
+  .tbar{height:10px;background:var(--card2);border:1px solid var(--line);border-radius:var(--r-pill);overflow:hidden}
+  .tbar>div{height:100%;width:100%;background:var(--grad);transform-origin:left center;transform:scaleX(0);will-change:transform}
+  .tbar.prep>div{background:var(--warn)}
+  .timer .btn{margin-top:var(--sp-14)}
+  /* „Geschafft“-Hinweis: .center aus common.js würde die Box auf 70vh aufblähen */
+  .okbox.center{min-height:0;display:block;gap:0;margin-bottom:var(--sp-14)}
+  svg .limb{fill:none;stroke:var(--text);stroke-width:9;stroke-linecap:round;stroke-linejoin:round}
+  svg .backl{fill:none;stroke:#6b7490;stroke-width:9;stroke-linecap:round;stroke-linejoin:round}
+  svg .headc{fill:var(--text)}
+  svg .hl{fill:rgba(var(--a1-rgb),.45)}
+  svg .floor{stroke:#3a4256;stroke-width:4;stroke-linecap:round}
+  svg .wall{stroke:#3a4256;stroke-width:10;stroke-linecap:round}
+  svg text{font-size:var(--fs-hint);fill:var(--muted);font-family:system-ui,sans-serif}
+  @media (max-width:360px){.time{font-size:54px}.big{font-size:var(--fs-stat)}}
+  @media (orientation:landscape) and (max-height:500px){.figure svg{max-height:50vh}}
+  @media (prefers-reduced-motion:reduce){.bar>div{transition:none}}
+</style>
+<!-- Übungen aus extra Datei (muss im selben Ordner liegen) -->
+<script>
+/* ============================================================
+dehnen.html – Übungen und Einstellungen für das Dehnprogramm
+------------------------------------------------------------
+sec = Haltedauer in Sekunden (bei sides:true pro Seite)
+sides = true, wenn die Übung auf beiden Seiten gemacht wird
+pose = Strichfigur (SVG-Pfade, Standard-Bildausschnitt 320 x 200)
+vb = Bildausschnitt [x,y,breite,höhe] im Seitenverhältnis 8:5 (zoomt auf die Figur)
+head = Kopf [x,y], paths = Körper, back = hinteres Bein/Arm (heller),
+hl = rot markierte Stelle(n) (Dehnung bzw. beanspruchte Muskeln),
+wall/nofloor/note = Zusatzelemente
+Maße der Figur: Rumpf 52, Ober- und Unterschenkel je 38, Ober- und Unterarm je 30, Kopfradius 13.
+Bodenkontakt liegt bei y = 178 (Bodenlinie bei y = 184).
+============================================================ */
+const EINSTELLUNGEN = {
+prepSec: 5, // Vorbereitungszeit vor jeder Übung
+switchSec: 5 // Pause zum Seitenwechsel
+};
+const EX = [
+{ id:'katze', name:'Katzenbuckel & Kuhposition', area:'Rücken', sec:40, sides:false,
+text:'Vierfüßlerstand. Beim Ausatmen den Rücken rund machen und das Kinn zur Brust nehmen. Beim Einatmen ins leichte Hohlkreuz gehen und nach vorn schauen. Langsam im Atemrhythmus wechseln.',
+pose:{ vb:[60,67,200,125], head:[218,141], paths:["M149.5,138 L149.5,178 L101.5,178","M199.5,120 L199.5,178","M149.5,138 Q174.5,93 199.5,120"], hl:[[174,112]] } },
+{ id:'kind', name:'Kindhaltung', area:'Rücken', sec:40, sides:false,
+text:'Aus dem Fersensitz die Arme weit nach vorn laufen lassen und den Oberkörper ablegen. Stirn Richtung Boden, Gesäß bleibt auf den Fersen. Tief in den unteren Rücken atmen.',
+pose:{ vb:[60,67,200,125], head:[191,166], back:["M165,152 L225,176"], paths:["M95,178 L143,178 L111,154","M111,154 Q138,136 165,152"], hl:[[131,146]] } },
+{ id:'twist', name:'Liegende Rumpfdrehung', area:'Rücken', sec:30, sides:true,
+text:'Auf dem Rücken liegen, Beine angewinkelt. Beide Knie zu einer Seite sinken lassen, Schultern bleiben am Boden, Arme in T-Haltung. Blick zur Gegenseite. Nach der Hälfte der Zeit die Seite wechseln.',
+pose:{ nofloor:true, note:'Ansicht von oben', vb:[5,-4,310,194], head:[101,105], back:["M179,105 L195,146 L219,126"], paths:["M127,45 L127,165","M127,105 L179,105","M179,105 L187,143 L211,120"], hl:[[167,105]] } },
+{ id:'fussnase', name:'Fuß zur Nase ziehen (liegend)', area:'Beine (hinten) & Rücken', sec:30, sides:true,
+text:'Auf dem Rücken liegen. Ein Bein anheben, mit beiden Händen den Fuß fassen und ihn sanft Richtung Nase ziehen. Das andere Bein bleibt lang am Boden. Unterer Rücken bleibt locker auf dem Boden. Wer den Fuß nicht erreicht, beugt das Knie leicht. Seitenwechsel nach der Hälfte.',
+pose:{ vb:[54,59,213,133], head:[78,169], paths:["M103.5,177 L155.5,177 L235.5,177 L241.5,168","M155.5,177 L125.5,103 L118.5,107","M103.5,177 L134.5,125"], hl:[[148,158]] } },
+{ id:'ausfall', name:'Hüftbeuger im Ausfallschritt', area:'Beine (Hüfte & Oberschenkel vorn)', sec:30, sides:true,
+text:'Ein Knie am Boden (Polster!), das andere Bein vorn im rechten Winkel. Becken leicht nach vorn schieben, Oberkörper aufrecht. Dehnung vorn an der Hüfte des hinteren Beins spüren. Seitenwechsel nach der Hälfte.',
+pose:{ vb:[43,46,234,146], head:[178,71], paths:["M215.5,177 L202.5,171 L206.5,134 L170.5,146","M170.5,146 L150.5,178 L104.5,178","M170.5,146 L175.5,96","M175.5,96 L198.5,108 L207.5,131"], hl:[[180,148]] } },
+{ id:'sitz', name:'Oberschenkelrückseite im Sitzen', area:'Beine (hinten) & Rücken', sec:30, sides:true,
+text:'Ein Bein gestreckt nach vorn, das andere angewinkelt. Mit geradem Rücken aus der Hüfte nach vorn beugen und Richtung Fußspitze greifen. Nicht wippen. Seitenwechsel nach der Hälfte.',
+pose:{ vb:[60,67,200,125], head:[178,131], back:["M116.5,177 L146.5,154 L164.5,176"], paths:["M116.5,177 L196.5,177 L203.5,168","M116.5,177 L156.5,143","M156.5,143 L198.5,168"], hl:[[156,170]] } },
+{ id:'quad', name:'Oberschenkelvorderseite im Stand', area:'Beine (vorn)', sec:30, sides:true,
+text:'Sicher stehen, Fuß zum Gesäß ziehen und mit der Hand festhalten. Knie zeigen nach unten und bleiben nah beieinander, Becken leicht nach vorn kippen. Zum Balancieren an einer Wand festhalten. Seitenwechsel nach der Hälfte.',
+pose:{ vb:[3,-4,314,196], head:[144,21], paths:["M155.5,177 L144.5,172 L144.5,96","M144.5,96 L144.5,46","M144.5,96 L156.5,132 L125.5,107","M144.5,50 L132.5,80 L125.5,104","M144.5,50 L170.5,62 L194.5,60"], hl:[[156,114]] } },
+{ id:'schmetterling', name:'Schmetterling (Fußsohlen aneinander)', area:'Innenseite der Oberschenkel & Hüfte', sec:60, sides:false,
+text:'Aufrecht auf den Boden setzen und die Fußsohlen aneinanderlegen. Die Knie fallen locker zur Seite. Die Füße mit den Händen umfassen und den Rücken gerade halten. Wer mehr Dehnung möchte, beugt sich langsam aus der Hüfte nach vorn. Ruhig weiteratmen.',
+pose:{ vb:[60,67,200,125], head:[160,95], paths:["M160,172 L160,122","M145,122 L175,122","M154,172 L114,164 L155,178","M166,172 L206,164 L165,178","M145,122 L128,146 L150,172","M175,122 L192,146 L170,172"], hl:[[133,170],[187,170]] } },
+{ id:'beuge', name:'Stehende Vorbeuge', area:'Beine (hinten) & Rücken', sec:40, sides:false,
+text:'Hüftbreit stehen, Knie leicht gebeugt. Langsam Wirbel für Wirbel nach unten rollen und Kopf, Nacken und Arme hängen lassen. Mit jeder Ausatmung etwas weiter loslassen. Zum Aufrichten langsam wieder hochrollen.',
+pose:{ vb:[58,65,203,127], head:[185,150], back:["M181,124 L193,172"], paths:["M146,177 L135,172 L141,134 L135,97","M135,97 Q175,90 181,124"], hl:[[132,118],[166,100]] } },
+{ id:'langsitz', name:'Vorbeuge im Langsitz', area:'Beine (hinten) & Rücken', sec:40, sides:false,
+text:'Im Sitzen beide Beine lang nach vorn strecken. Mit geradem Rücken aus der Hüfte nach vorn beugen und mit beiden Händen die Fußspitzen greifen. Nicht wippen. Wer nicht bis zu den Füßen kommt, legt die Hände auf die Schienbeine und beugt die Knie leicht.',
+pose:{ vb:[60,67,200,125], head:[181,133], paths:["M117,177 L197,177 L203,167","M117,177 Q131,150 157,141","M157,141 L197,170"], hl:[[161,172],[129,160]] } },
+{ id:'plank', name:'Plank (Unterarmstütz)', area:'Rumpf (Bauch, Rücken & Schultern)', sec:90, sides:false,
+text:'Auf die Unterarme stützen, die Ellbogen stehen direkt unter den Schultern. Füße hüftbreit auf die Zehen stellen und den Körper zu einer geraden Linie von Kopf bis Ferse strecken. Bauch und Gesäß fest anspannen, nicht ins Hohlkreuz sinken und das Becken nicht hochschieben. Blick zum Boden, ruhig weiteratmen.',
+pose:{ vb:[56,62,208,130], head:[231,142], paths:["M81,177 L207,148","M207,148 L207,178","M207,178 L239,178"], hl:[[155,160]] } }
+];
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+/* ---------- Übungen laden (aus dem Block oben) ---------- */
+const EX_OK = (typeof EX !== "undefined") && App.isFilled(EX);
+const LIST = EX_OK ? EX : [];
+const CFG = (typeof EINSTELLUNGEN !== "undefined" && EINSTELLUNGEN) ? EINSTELLUNGEN : {};
+const PREP_SEC = Number(CFG.prepSec) || 5;
+const SWITCH_SEC = Number(CFG.switchSec) || 5;
+const N = LIST.length;
+
+/* ---------- Figur als SVG ---------- */
+function figureSVG(p){
+  const vb = p.vb || [0, 0, 320, 200];   /* Bildausschnitt [x, y, Breite, Höhe] */
+  let s = `<svg viewBox="${vb.join(" ")}" xmlns="http://www.w3.org/2000/svg" role="img">`;
+  if(p.wall) s += '<line class="wall" x1="274" y1="15" x2="274" y2="180"/>';
+  if(!p.nofloor) s += `<line class="floor" x1="${vb[0] + 12}" y1="184" x2="${vb[0] + vb[2] - 12}" y2="184"/>`;
+  (p.hl||[]).forEach(h => s += `<circle class="hl" cx="${h[0]}" cy="${h[1]}" r="18"/>`);
+  (p.back||[]).forEach(d => s += `<path class="backl" d="${d}"/>`);
+  p.paths.forEach(d => s += `<path class="limb" d="${d}"/>`);
+  s += `<circle class="headc" cx="${p.head[0]}" cy="${p.head[1]}" r="13"/>`;
+  if(p.note) s += `<text x="${vb[0] + 10}" y="${vb[1] + 18}">${App.esc(p.note)}</text>`;
+  return s + '</svg>';
+}
+
+/* ---------- Zeitanzeige: jede Ziffer in einer Box gleicher Breite ---------- */
+function timeHTML(txt){
+  return txt.split("").map(c =>
+    /\d/.test(c) ? '<span class="dg">' + c + '</span>' : App.esc(c)
+  ).join("");
+}
+/* Misst die breiteste Ziffer in der tatsächlich verwendeten Schrift */
+function fitDigits(){
+  if(!timeEl || !timeEl.parentNode) return;
+  const m = document.createElement("span");
+  m.className = "time";
+  m.style.cssText = "position:absolute;left:0;top:0;visibility:hidden;margin:0;pointer-events:none";
+  m.innerHTML = "0123456789".split("").map(d => "<span>" + d + "</span>").join("");
+  timeEl.parentNode.appendChild(m);
+  let max = 0;
+  m.querySelectorAll("span").forEach(s => { max = Math.max(max, s.getBoundingClientRect().width); });
+  m.remove();
+  if(max > 0) timeEl.style.setProperty("--dw", Math.ceil(max) + "px");
+}
+window.addEventListener("resize", fitDigits);
+
+/* ---------- Speicher: lokal, Tag wechselt um 3:00 Uhr (daily) ---------- */
+const st = App.store.create("dehnen", {
+  daily: true,
+  defaults: { done: [], c: 0 },
+  validate: d => d && Array.isArray(d.done)
+});
+/* done: IDs der erledigten Übungen, current: Position in der Liste (gespeichert wird die ID) */
+const S = { done: [], current: 0 };
+const isDone = i => S.done.includes(LIST[i].id);
+const markDone = i => { if(!isDone(i)) S.done.push(LIST[i].id); };
+function save(){ st.save({ done: S.done, c: LIST[S.current] ? LIST[S.current].id : null }); }
+function load(){
+  const d = st.load();
+  S.done = LIST.map(e => e.id).filter(id => d.done.includes(id));
+  S.current = Math.max(0, LIST.findIndex(e => e.id === d.c));
+}
+App.store.check();
+load();
+
+App.onNewDay(() => {
+  S.done = []; S.current = 0;
+  setupTimer(false); save(); App.go("home");
+});
+
+/* ---------- Timer (performance.now + requestAnimationFrame = flüssiger Balken) ---------- */
+const T = { phases:[], total:0, i:0, phaseRem:0, running:false, started:false,
+            startTs:0, lastSec:null, raf:null, iv:null };
+let barEl = null, timeEl = null, phaseEl = null, lastTimeTxt = "", lastPhaseTxt = "";
+
+function stopLoops(){
+  clearInterval(T.iv); T.iv = null;
+  if(T.raf){ cancelAnimationFrame(T.raf); T.raf = null; }
+}
+function setupTimer(autostart){
+  stopLoops();
+  T.running = false; T.started = false; T.lastSec = null;
+  const ex = LIST[S.current];
+  if(!ex){ T.phases = []; T.i = 0; T.phaseRem = 0; return; }
+  T.phases = [{l:"Gleich geht’s los – Position einnehmen", t:PREP_SEC, type:"prep"}];
+  if(ex.sides){
+    T.phases.push({l:"Seite 1", t:ex.sec, type:"hold", side:1});
+    T.phases.push({l:"Seite wechseln …", t:SWITCH_SEC, type:"switch"});
+    T.phases.push({l:"Seite 2", t:ex.sec, type:"hold", side:2});
+  }else{
+    T.phases.push({l:"Halten & ruhig atmen", t:ex.sec, type:"hold"});
+  }
+  T.total = T.phases.reduce((a,p) => a + p.t, 0);
+  T.i = 0; T.phaseRem = T.phases[0].t;
+  if(autostart) runTimer();
+}
+function runTimer(){
+  App.audio.unlock();
+  T.running = true; T.started = true; T.lastSec = null;
+  T.startTs = performance.now();
+  stopLoops();
+  T.iv = setInterval(tick, 250);
+  const frame = () => { tick(); if(T.running) T.raf = requestAnimationFrame(frame); };
+  T.raf = requestAnimationFrame(frame);
+}
+function alertSignal(){
+  App.audio.beep(880, 0.7, 0.5);
+  App.haptic("alarm");
+}
+function tick(){
+  if(!T.running) return;
+  const el = (performance.now() - T.startTs) / 1000;
+  if(el >= T.total){
+    T.running = false;
+    stopLoops();
+    alertSignal();                       /* Ende der letzten Haltezeit */
+    nextExercise();                      /* weiter zur nächsten Übung – dort wird auf den Start gewartet */
+    return;
+  }
+  let acc = 0, idx = 0;
+  while(idx < T.phases.length - 1 && el >= acc + T.phases[idx].t){ acc += T.phases[idx].t; idx++; }
+  let changed = false;
+  if(idx !== T.i){
+    /* Signal, wenn eine Halte- oder Wechselphase abgelaufen ist (nicht nach der Vorbereitung) */
+    const prevType = T.phases[T.i].type;
+    if(prevType === "hold" || prevType === "switch") alertSignal();
+    T.i = idx; T.lastSec = null; changed = true;
+  }
+  const ph = T.phases[idx], inPhase = el - acc;
+  T.phaseRem = ph.t - inPhase;
+  const secs = Math.ceil(T.phaseRem);
+  if(secs !== T.lastSec){ T.lastSec = secs; changed = true; }
+  if(changed) updateTimerUI();
+  if(barEl) barEl.style.transform = "scaleX(" + Math.min(1, inPhase / ph.t).toFixed(4) + ")";
+}
+function updateTimerUI(){
+  if(!timeEl || App.screen !== "play" || !T.phases.length) return;
+  const ph = T.phases[T.i];
+  const secs = Math.ceil(Math.max(0, T.phaseRem));
+  const txt = App.fmt.time(secs).replace(/^0/, "");
+  if(txt !== lastTimeTxt){ timeEl.innerHTML = timeHTML(txt); lastTimeTxt = txt; }
+  const prep = ph.type === "prep";
+  /* Klasse "wechsel" statt "switch": .switch ist in common.js der Schiebeschalter */
+  timeEl.classList.toggle("prep", prep);
+  timeEl.classList.toggle("wechsel", ph.type === "switch");
+  document.getElementById("tbarWrap").classList.toggle("prep", prep);
+  let label;
+  if(!T.started) label = "Bereit – starte, wenn du so weit bist";
+  else label = ph.l + (ph.type === "hold" && ph.side ? ` (${ph.side}/2)` : "");
+  if(label !== lastPhaseTxt){ phaseEl.innerHTML = App.esc(label); lastPhaseTxt = label; }
+  if(!T.started) barEl.style.transform = "scaleX(0)";
+}
+document.addEventListener("visibilitychange", () => {
+  if(!document.hidden && T.running) tick();
+});
+
+/* ---------- Navigation ---------- */
+function openExercise(i, autostart){
+  if(!N) return;
+  S.current = Math.max(0, Math.min(N-1, i));
+  save(); setupTimer(autostart); App.go("play");
+}
+/* Beendet der nächste Klick das gesamte Programm? */
+function isFinishing(){
+  if(!isDone(S.current)) return S.done.length === N - 1;
+  return S.done.length >= N && S.current === N - 1;
+}
+function nextExercise(){
+  if(isFinishing()){
+    const firstTime = !isDone(S.current);
+    markDone(S.current);
+    save(); setupTimer(false); App.go("home");
+    if(firstTime) App.toast(":party: Alle Übungen geschafft!", "success");
+    return;
+  }
+  markDone(S.current);
+  let next = -1;
+  if(S.done.length >= N){
+    next = S.current + 1;                   /* Wiederholungsrunde: einfach der Reihe nach */
+  }else{
+    for(let k = 1; k <= N; k++){ const j = (S.current + k) % N; if(!isDone(j)){ next = j; break; } }
+  }
+  /* Nächste Übung öffnen, aber nicht starten: Es wird VOR der Übung auf den Start gewartet */
+  openExercise(next < 0 ? 0 : next, false);
+}
+function startButtonAction(){
+  if(!N) return;
+  /* Übung öffnen, aber nicht starten: Der Start muss noch bestätigt werden */
+  if(S.done.length >= N) return openExercise(0, false);
+  let i = isDone(S.current) ? LIST.findIndex((_, k) => !isDone(k)) : S.current;
+  openExercise(i < 0 ? 0 : i, false);
+}
+
+/* ---------- Screens ---------- */
+function renderHome(){
+  App.wake.off();
+  timeEl = barEl = phaseEl = null;
+  const allDone = N > 0 && S.done.length >= N;
+  const label = allDone ? "Noch einmal durchgehen" : (S.done.length > 0 ? "Weitermachen" : "Beginnen");
+
+  const rows = N ? LIST.map((e, i) => {
+    const done = isDone(i);
+    return `<button class="player tap ${i === S.current && !done ? "cur" : ""}" data-a="open" data-i="${i}">
+      <div class="avatar ${done ? "done" : ""}">${done ? App.icon("check") : i + 1}</div>
+      <div class="grow"><div class="pname">${App.esc(e.name)}</div><div class="psub">${App.esc(e.area)}</div></div>
+      <div class="pts right">${e.sides ? "2×" + e.sec : e.sec} s</div>
+    </button>`;
+  }).join("") : App.ui.empty("Keine Übungen geladen.");
+
+  App.render(
+    App.ui.topbar([], { info: true }) +
+    App.ui.header("DEHNEN", "Dehnübungen für jeden Tag") +
+    App.ui.missingFile("dehnen.html", EX_OK) +
+    (allDone ? App.ui.okbox(":party: Geschafft! Morgen ab 3:00 Uhr geht es von vorn los.", true) : "") +
+    App.ui.card(`Heute (${S.done.length} von ${N})`,
+      `<div class="bar"><div style="transform:scaleX(${N ? S.done.length / N : 0})"></div></div>${rows}`) +
+    App.ui.storageCard([{
+      kind: "resetDay",
+      run: () => { S.done = []; S.current = 0; save(); }
+    }]) +
+    App.ui.bottom(App.ui.btn(":play: " + label, { block: true, action: "start", disabled: !N }))
+  );
+}
+
+function renderRules(){
+  App.wake.off();
+  timeEl = barEl = phaseEl = null;
+  App.render(App.ui.rules({
+    sub: "So funktioniert das Dehnprogramm",
+    sections: [
+      { h: ":target: Idee",
+        p: `Jeden Tag ${N} Übungen für Rücken, Beine und Rumpf – eine nach der anderen, geführt vom Timer.` },
+      { h: ":timer: Timer",
+        ul: [
+          "Mit „Beginnen“ öffnet sich die erste Übung. Der Timer startet erst, wenn du „Übung starten“ tippst.",
+          `Vor jeder Übung gibt es ${PREP_SEC} Sekunden Vorbereitung, dann läuft die Haltezeit.`,
+          `Bei Übungen mit zwei Seiten gibt es dazwischen ${SWITCH_SEC} Sekunden zum Wechseln.`,
+          "Nach einer Übung öffnet sich automatisch die nächste. Auch bei „Vorherige Übung“ wartet der Timer, bis du „Übung starten“ tippst.",
+          `Ein laufender Timer lässt sich nicht pausieren, aber jederzeit zurücksetzen. Dann beginnt er wieder mit ${PREP_SEC} Sekunden Vorbereitung.`,
+          "Während einer Übung bleibt das Display an."
+        ] },
+      { h: ":check: Fortschritt",
+        ul: [
+          "Eine Übung wird gespeichert, sobald ihre Zeit abgelaufen ist.",
+          "„Erledigt & weiter“ speichert die Übung ebenfalls und öffnet die nächste.",
+          "Im Menü kannst du jede Übung antippen. Sie öffnet sich, und der Timer startet erst mit „Übung starten“.",
+          "Ein neuer Tag beginnt um 3:00 Uhr nachts. Dann wird der Fortschritt vom Vortag ungültig."
+        ] }
+    ]
+  }));
+}
+
+function renderPlay(){
+  App.wake.on();
+  const ex = LIST[S.current], done = isDone(S.current);
+  const finishing = isFinishing();
+  const nextLabel = finishing
+    ? (done ? ":check: Beenden" : ":check: Erledigt & beenden")
+    : (done ? "Weiter →" : ":check: Erledigt & weiter");
+  const timerBtn = T.started
+    ? App.ui.btn(":repeat: Timer zurücksetzen", { kind: "ghost", block: true, action: "restart" })
+    : App.ui.btn(":play: Übung starten", { block: true, action: "go" });
+
+  App.render(
+    App.ui.topbar(null, { menu: true }) +
+    App.ui.progress(N, LIST.map((_, i) => isDone(i)), S.current) +
+    `<div class="head" style="margin-top:var(--sp-14)">
+      <div class="muted">Übung ${S.current + 1} von ${N}</div>
+      <div class="big">${App.esc(ex.name)}</div>
+    </div>` +
+    App.ui.card("", figureSVG(ex.pose), "figure") +
+    App.ui.card("",
+      `<div class="phase" id="phase"></div>
+       <div class="time" id="time">${timeHTML("0:00")}</div>
+       <div class="tbar" id="tbarWrap"><div id="tbar"></div></div>` +
+       timerBtn,
+      "timer") +
+    App.ui.card("So geht’s", `<p>${App.esc(ex.text)}</p>`, "rules") +
+    App.ui.bottom(
+      App.ui.stepBack("Vorherige Übung", { grow: true, disabled: S.current === 0 }) +
+      App.ui.btn(nextLabel, { kind: "ok", grow2: true, action: "next" }),
+      "cols")
+  );
+  barEl = document.getElementById("tbar");
+  timeEl = document.getElementById("time");
+  phaseEl = document.getElementById("phase");
+  lastTimeTxt = ""; lastPhaseTxt = "";
+  fitDigits();
+  updateTimerUI();
+  if(T.running) tick();
+}
+
+/* ---------- Aktionen ---------- */
+App.on((a, el, i) => {
+  switch(a){
+    case "start":   startButtonAction(); break;                    /* öffnet die Übung, Start muss bestätigt werden */
+    case "open":    openExercise(i, false); break;                 /* Menü: öffnet die Übung, Start muss bestätigt werden */
+    case "menu":    setupTimer(false); App.go("home"); return true;
+    case "go":      setupTimer(true); App.refresh(); break;        /* Übung starten (mit Vorbereitungszeit) */
+    case "restart": setupTimer(true); App.refresh(); break;        /* startet wieder mit der Vorbereitungszeit */
+    case "prev":    if(S.current > 0) openExercise(S.current - 1, false); break;  /* Start muss bestätigt werden */
+    case "next":    nextExercise(); break;
+  }
+});
+
+/* ---------- Start: es läuft nichts, erst „Übung starten“ startet den Timer ---------- */
+App.screens({ home: renderHome, rules: renderRules, play: renderPlay }, { home: "home" });
+setupTimer(false);
+App.go("home");
+</script>
+</body>
+</html>

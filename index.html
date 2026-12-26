@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Spiele &amp; Tools</title>
+<link rel="manifest" href="manifest.webmanifest">
+<script src="common.js" data-icon="logo"></script>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+/* ============================================================
+   NEUE EINTRÄGE HIER ERGÄNZEN
+   kat: "spiele" oder "tools"
+   ============================================================ */
+const ITEMS = [
+  {
+    kat: "spiele",
+    titel: "Imposter",
+    text: "Wer kennt das geheime Wort nicht?",
+    icon: "spy",
+    url: "spiele/imposter.html",
+    tag: ""
+  },
+  {
+    kat: "spiele",
+    titel: "Double It",
+    text: "Wische und verdopple: 2, 4, 8, 16 …",
+    icon: "numbers",
+    url: "spiele/double-it.html",
+    tag: ""
+  },
+  {
+    kat: "spiele",
+    titel: "Wizard",
+    text: "Die Punktetabelle für das Stichspiel",
+    icon: "wizard",
+    url: "spiele/wizard.html",
+    tag: ""
+  },
+  {
+    kat: "spiele",
+    titel: "Reversi",
+    text: "Umzingle und drehe die Steine um – zu zweit oder gegen den Computer",
+    icon: "disc",
+    url: "spiele/reversi.html",
+    tag: ""
+  },
+  {
+    kat: "tools",
+    titel: "Dehnübungen",
+    text: "Dehnübungen für jeden Tag mit Timer und Grafiken",
+    icon: "stretch",
+    url: "tools/dehnen.html",
+    tag: ""
+  },
+  {
+    kat: "tools",
+    titel: "Counter",
+    text: "Zähle alles mit, auch mehrere Dinge gleichzeitig",
+    icon: "counter",
+    url: "tools/counter.html",
+    tag: ""
+  },
+  {
+    kat: "tools",
+    titel: "Klang-Tools",
+    text: "Metronom, Tongenerator, Stimmgerät und Dezibelmesser",
+    icon: "music",
+    url: "tools/klang/",
+    tag: ""
+  }
+];
+
+const KATEGORIEN = [
+  { id: "tools",  name: "Tools",  leer: "Hier erscheinen bald Tools." },
+  { id: "spiele", name: "Spiele", leer: "Hier erscheinen bald Spiele." }
+];
+
+function renderHome() {
+  App.render(
+    '<div style="text-align:center;margin-bottom:10px">' + App.logo("logo", 88) + '</div>' +
+    App.ui.header("SPIELE & TOOLS", "Wähle ein Tool oder Spiel und leg los") +
+    KATEGORIEN.map(k =>
+      App.ui.section(k.name, ITEMS.filter(it => it.kat === k.id), k.leer)
+    ).join("")
+  );
+}
+
+App.screens({ home: renderHome });
+App.go("home");
+</script>
+</body>
+</html>

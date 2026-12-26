@@ -1,0 +1,550 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Imposter</title>
+<!-- Gemeinsame Bausteine (muss das erste Skript sein) -->
+<script src="../common.js" data-icon="spy"></script>
+<style>
+  /* Nur Imposter-spezifisch, alles andere kommt aus common.js */
+  .secret{border-radius:26px;padding:34px 20px;min-height:260px;display:flex;flex-direction:column;
+    align-items:center;justify-content:center;gap:var(--sp-10);border:1px solid var(--line);background:var(--card);
+    -webkit-user-select:none;user-select:none;transition:transform var(--t-fade)}
+  .secret:active{transform:scale(.98)}
+  .secret.hidden{background:repeating-linear-gradient(45deg,var(--card),var(--card) 12px,var(--card2) 12px,var(--card2) 24px)}
+  .secret .emoji{font-size:54px;line-height:1}
+  .secret .word{font-size:34px;font-weight:900;word-break:break-word}
+  .secret.imp{border-color:var(--a1);box-shadow:0 0 40px rgba(var(--a1-rgb),.35)}
+  .secret.imp .word{color:var(--a1)}
+  .secret.crew{border-color:var(--ok);box-shadow:0 0 40px rgba(var(--ok-rgb),.2)}
+  .tag.bigtag{font-size:var(--fs-stat);padding:var(--sp-8) 20px;font-weight:800}
+  .impname{display:inline-block;margin:var(--sp-4);padding:var(--sp-8) var(--sp-14);border-radius:var(--r-pill);
+    background:var(--bad-bg);border:1px solid var(--a1);font-weight:700}
+  .chip.out{transition:transform var(--t-press),background var(--t-fade),border-color var(--t-fade)}
+  .chip.out:active{transform:scale(.94)}
+  .chip.out.on{background:var(--bad-bg);border-color:var(--a1);text-decoration:line-through}
+  /* Animationen: kurz und einmalig */
+  .secret.enter{animation:slidein .3s var(--ease)}
+  .secret.open{animation:flipin .4s var(--ease)}
+  .secret.open .word{animation:wordin .35s .2s var(--ease) backwards}
+  .starter{margin:6px 0 10px;animation:wordin .45s .1s var(--ease) backwards}
+  .impname{animation:wordin .35s var(--ease) backwards}
+  @keyframes slidein{from{opacity:0;transform:translateX(40px)}to{opacity:1;transform:none}}
+  @keyframes flipin{from{opacity:.3;transform:perspective(700px) rotateY(90deg)}to{opacity:1;transform:none}}
+  @keyframes wordin{from{opacity:0;transform:scale(.9)}to{opacity:1;transform:none}}
+  @media (prefers-reduced-motion:reduce){
+    .secret,.chip.out{transition:none}
+    .secret.enter,.secret.open,.secret.open .word,.starter,.impname{animation:none}
+  }
+</style>
+<!-- Wörter aus extra Datei (muss im selben Ordner liegen) -->
+<script>
+/* ============================================================
+   Wörter für das Imposter-Spiel (585 Einträge)
+   Format: ["Wort", "Tipp für den Imposter"]
+   Der Tipp ist immer genau EIN Wort und verrät das Wort nicht direkt.
+   Neue Wörter einfach in der passenden Themengruppe ergänzen.
+   ============================================================ */
+const WORDS = [
+
+  // ---------- Tiere ----------
+  ["Elefant","Rüssel"], ["Pinguin","Antarktis"], ["Giraffe","Hals"], ["Delfin","Meer"], ["Fuchs","Rot"],
+  ["Eule","Nacht"], ["Krokodil","Zähne"], ["Hamster","Rad"], ["Papagei","Bunt"], ["Schildkröte","Panzer"],
+  ["Wolf","Rudel"], ["Känguru","Beutel"], ["Löwe","Mähne"], ["Tiger","Asien"], ["Bär","Winterschlaf"],
+  ["Hase","Ohren"], ["Igel","Stacheln"], ["Maus","Käse"], ["Katze","Schnurren"], ["Hund","Bellen"],
+  ["Pferd","Galopp"], ["Kuh","Milch"], ["Schwein","Suhle"], ["Schaf","Wolle"], ["Ziege","Meckern"],
+  ["Huhn","Eier"], ["Ente","Schnabel"], ["Gans","Martinstag"], ["Taube","Stadt"], ["Adler","Horst"],
+  ["Falke","Jagd"], ["Spatz","Piepsen"], ["Rabe","Krächzen"], ["Pfau","Federn"], ["Storch","Baby"],
+  ["Flamingo","Rosa"], ["Zebra","Streifen"], ["Nashorn","Savanne"], ["Nilpferd","Fluss"], ["Gorilla","Urwald"],
+  ["Schimpanse","Bananen"], ["Affe","Klettern"], ["Faultier","Langsam"], ["Koala","Eukalyptus"], ["Panda","Bambus"],
+  ["Eisbär","Polarkreis"], ["Hirsch","Geweih"], ["Reh","Scheu"], ["Wildschwein","Keiler"], ["Dachs","Bau"],
+  ["Eichhörnchen","Nüsse"], ["Fledermaus","Dämmerung"], ["Frosch","Quaken"], ["Schlange","Gift"], ["Echse","Schuppen"],
+  ["Chamäleon","Tarnung"], ["Spinne","Netz"], ["Biene","Stachel"], ["Schmetterling","Raupe"], ["Ameise","Kolonie"],
+  ["Marienkäfer","Punkte"], ["Hai","Flosse"],
+
+  // ---------- Essen ----------
+  ["Pizza","Italien"], ["Sushi","Reis"], ["Pommes","Kartoffel"], ["Lasagne","Schichten"], ["Döner","Spieß"],
+  ["Schokolade","Kakao"], ["Pfannkuchen","Wenden"], ["Eis","Kugel"], ["Brezel","Knoten"], ["Burger","Brötchen"],
+  ["Popcorn","Mais"], ["Nudeln","Kochen"], ["Apfel","Baum"], ["Banane","Krumm"], ["Erdbeere","Sommer"],
+  ["Orange","Saft"], ["Zitrone","Sauer"], ["Traube","Rebe"], ["Ananas","Tropisch"], ["Wassermelone","Kerne"],
+  ["Kirsche","Stein"], ["Birne","Saftig"], ["Kartoffel","Knolle"], ["Karotte","Hase"], ["Tomate","Soße"],
+  ["Gurke","Salat"], ["Paprika","Scharf"], ["Zwiebel","Tränen"], ["Knoblauch","Duft"], ["Pilz","Sammeln"],
+  ["Mais","Kolben"], ["Brokkoli","Grün"], ["Brot","Scheibe"], ["Brötchen","Frühstück"], ["Croissant","Frankreich"],
+  ["Käse","Löcher"], ["Butter","Streichen"], ["Ei","Schale"], ["Spiegelei","Pfanne"], ["Wurst","Grillen"],
+  ["Schinken","Rosa"], ["Salami","Luftgetrocknet"], ["Suppe","Löffel"], ["Salat","Dressing"], ["Spaghetti","Bolognese"],
+  ["Currywurst","Imbiss"], ["Schnitzel","Paniert"], ["Kuchen","Geburtstag"], ["Keks","Krümel"], ["Waffel","Gitter"],
+  ["Donut","Loch"], ["Müsli","Milch"], ["Honig","Imker"], ["Marmelade","Glas"], ["Joghurt","Becher"],
+  ["Erdnuss","Schale"], ["Reis","Körner"],
+
+  // ---------- Getränke & Süßes ----------
+  ["Kaffee","Koffein"], ["Tee","Beutel"], ["Limonade","Sprudel"], ["Milch","Weiß"], ["Cola","Braun"],
+  ["Wasser","Durst"], ["Kakao","Heiß"], ["Smoothie","Mixer"],
+  ["Lutscher","Stiel"], ["Gummibärchen","Kaubar"], ["Kaugummi","Blase"], ["Zuckerwatte","Jahrmarkt"], ["Lakritz","Schwarz"],
+  ["Bonbon","Papier"], ["Sahne","Schlagen"], ["Pudding","Wackeln"], ["Marshmallow","Lagerfeuer"], ["Nutella","Haselnuss"],
+
+  // ---------- Orte ----------
+  ["Strand","Sand"], ["Flughafen","Koffer"], ["Bibliothek","Bücher"], ["Zoo","Gehege"], ["Kino","Leinwand"],
+  ["Schwimmbad","Chlor"], ["Bahnhof","Gleis"], ["Freizeitpark","Achterbahn"], ["Supermarkt","Kasse"],
+  ["Museum","Ausstellung"], ["Wald","Bäume"], ["Schule","Pausenhof"], ["Krankenhaus","Station"], ["Kirche","Glocken"],
+  ["Rathaus","Bürgermeister"], ["Hotel","Rezeption"], ["Restaurant","Speisekarte"], ["Café","Cappuccino"],
+  ["Disco","Tanzen"], ["Stadion","Fans"], ["Turnhalle","Quietschen"], ["Spielplatz","Rutsche"],
+  ["Park","Bank"], ["Garten","Beet"], ["Bauernhof","Stall"], ["Küche","Herd"], ["Badezimmer","Dusche"],
+  ["Keller","Dunkel"], ["Dachboden","Staub"], ["Garage","Auto"], ["Tankstelle","Benzin"], ["Autobahn","Stau"],
+  ["Brücke","Überqueren"], ["Tunnel","Berg"], ["Burg","Ritter"], ["Schloss","Königin"], ["Pyramide","Pharao"],
+  ["Leuchtturm","Küste"], ["Windmühle","Flügel"], ["Apotheke","Tabletten"], ["Bank","Geld"], ["Post","Briefmarke"],
+  ["Metzgerei","Theke"], ["Baumarkt","Schrauben"], ["Campingplatz","Zelt"], ["Skipiste","Lift"], ["Hafen","Kran"],
+  ["Marktplatz","Stand"], ["Kloster","Mönche"], ["Wohnzimmer","Sofa"], ["Büro","Schreibtisch"], ["Labor","Experiment"],
+  ["Theater","Bühne"], ["Zirkus","Manege"],
+
+  // ---------- Berufe ----------
+  ["Pilot","Cockpit"], ["Bäcker","Teig"], ["Feuerwehrmann","Löschen"], ["Lehrer","Noten"], ["Arzt","Kittel"],
+  ["Polizist","Streife"], ["Friseur","Haare"], ["Astronaut","Weltraum"], ["Koch","Küche"], ["Mechaniker","Werkstatt"],
+  ["Zauberer","Tricks"], ["Detektiv","Spuren"], ["Tierarzt","Haustier"], ["Krankenschwester","Pflege"], ["Zahnarzt","Bohrer"],
+  ["Apotheker","Rezept"], ["Richter","Urteil"], ["Anwalt","Verteidigung"], ["Bauer","Ernte"], ["Gärtner","Rasen"],
+  ["Fischer","Netz"], ["Metzger","Fleisch"], ["Maler","Pinsel"], ["Tischler","Holz"], ["Elektriker","Kabel"],
+  ["Klempner","Rohr"], ["Dachdecker","Ziegel"], ["Busfahrer","Linie"], ["Taxifahrer","Fahrgast"], ["Kapitän","Schiff"],
+  ["Matrose","Anker"], ["Postbote","Briefe"], ["Kellner","Tablett"], ["Verkäufer","Beratung"],
+  ["Kassierer","Scheine"], ["Reinigungskraft","Wischmopp"], ["Journalist","Zeitung"], ["Fotograf","Kamera"], ["Musiker","Auftritt"],
+  ["Schauspieler","Rolle"], ["Clown","Nase"], ["Ingenieur","Konstruktion"], ["Programmierer","Code"], ["Architekt","Entwurf"],
+  ["Forscher","Entdeckung"], ["Bibliothekar","Ausleihe"], ["König","Krone"], ["Pirat","Schatz"],
+  ["Ritter","Rüstung"], ["Schornsteinfeger","Glück"],
+
+  // ---------- Haushalt & Gegenstände ----------
+  ["Regenschirm","Aufspannen"], ["Taschenlampe","Licht"], ["Staubsauger","Saugen"], ["Zahnbürste","Zähne"], ["Kühlschrank","Kalt"],
+  ["Schere","Schneiden"], ["Fernseher","Flimmern"], ["Rucksack","Schultern"], ["Spiegel","Reflexion"], ["Wecker","Morgens"],
+  ["Kopfhörer","Ohren"], ["Kerze","Wachs"], ["Tisch","Beine"], ["Stuhl","Sitzen"], ["Bett","Schlafen"],
+  ["Sofa","Kissen"], ["Schrank","Kleider"], ["Lampe","Birne"], ["Teppich","Fransen"], ["Vorhang","Fenster"],
+  ["Uhr","Zeiger"], ["Bild","Rahmen"], ["Gabel","Zinken"], ["Messer","Klinge"], ["Löffel","Rühren"],
+  ["Teller","Porzellan"], ["Tasse","Henkel"], ["Topf","Deckel"], ["Pfanne","Stiel"], ["Glas","Zerbrechlich"],
+  ["Flasche","Korken"], ["Dose","Öffner"], ["Toaster","Scheiben"], ["Mixer","Püree"], ["Herd","Platte"],
+  ["Backofen","Heißluft"], ["Mikrowelle","Piepen"], ["Waschmaschine","Trommel"], ["Bügeleisen","Falten"], ["Besen","Kehren"],
+  ["Eimer","Putzen"], ["Seife","Schaum"], ["Handtuch","Trocknen"], ["Badewanne","Entspannen"], ["Zahnpasta","Tube"],
+  ["Shampoo","Kopfhaut"], ["Kamm","Frisur"], ["Schlüssel","Schloss"], ["Briefkasten","Post"], ["Klingel","Besuch"],
+  ["Tür","Klinke"], ["Fenster","Scheibe"], ["Hammer","Nagel"], ["Schraubenzieher","Drehen"], ["Säge","Brett"],
+  ["Zange","Greifen"], ["Leiter","Sprossen"], ["Stift","Tinte"], ["Radiergummi","Fehler"], ["Lineal","Zentimeter"],
+  ["Heft","Linien"], ["Papier","Blatt"],
+
+  // ---------- Kleidung ----------
+  ["Hose","Bein"], ["Jacke","Reißverschluss"], ["Pullover","Kuschelig"], ["Socke","Paar"], ["Schuh","Schnürsenkel"],
+  ["Mütze","Winter"], ["Schal","Kälte"], ["Handschuh","Finger"], ["Gürtel","Schnalle"], ["Krawatte","Anzug"],
+  ["Kleid","Hochzeit"], ["Rock","Knie"], ["Hemd","Kragen"], ["Brille","Gläser"], ["Sonnenbrille","Sommer"],
+  ["Armband","Handgelenk"], ["Ring","Verlobung"], ["Halskette","Anhänger"], ["Hut","Krempe"], ["Stiefel","Gummi"],
+  ["Pyjama","Nachts"], ["Bikini","Strand"], ["Badehose","Freibad"], ["Schürze","Fleck"], ["Regenmantel","Pfütze"],
+
+  // ---------- Sport & Hobbys ----------
+  ["Fußball","Tor"], ["Tennis","Schläger"], ["Schwimmen","Bahnen"], ["Skifahren","Piste"], ["Boxen","Ring"],
+  ["Golf","Loch"], ["Volleyball","Netz"], ["Reiten","Pferd"], ["Klettern","Wand"], ["Surfen","Welle"],
+  ["Basketball","Korb"], ["Turnen","Barren"], ["Handball","Harz"], ["Hockey","Stock"], ["Eishockey","Puck"],
+  ["Rugby","Ei"], ["Baseball","Schlagholz"], ["Badminton","Federball"], ["Tischtennis","Platte"], ["Billard","Kugeln"],
+  ["Bowling","Kegel"], ["Darts","Pfeile"], ["Joggen","Laufschuhe"], ["Wandern","Gipfel"], ["Radfahren","Helm"],
+  ["Yoga","Entspannung"], ["Tanzen","Rhythmus"], ["Angeln","Köder"], ["Segeln","Kurs"], ["Rudern","Paddel"],
+  ["Tauchen","Sauerstoff"], ["Snowboard","Halfpipe"], ["Schach","Matt"], ["Puzzle","Teile"], ["Stricken","Nadeln"],
+  ["Malen","Leinwand"], ["Basteln","Kleber"], ["Fotografieren","Blitz"], ["Backen","Rührteig"], ["Gärtnern","Samen"],
+  ["Lesen","Seiten"], ["Zelten","Schlafsack"], ["Karate","Dojo"], ["Judo","Wurf"], ["Fechten","Degen"],
+  ["Bogenschießen","Zielscheibe"], ["Leichtathletik","Hürden"],
+
+  // ---------- Fahrzeuge ----------
+  ["Fahrrad","Pedale"], ["Hubschrauber","Rotor"], ["U-Boot","Tauchen"], ["Traktor","Acker"], ["Rakete","Start"],
+  ["Roller","Schieben"], ["Zug","Schienen"], ["Segelboot","Wind"], ["Bagger","Schaufel"], ["Krankenwagen","Sirene"],
+  ["Skateboard","Rampe"], ["Heißluftballon","Schweben"], ["Auto","Lenkrad"], ["Bus","Haltestelle"], ["Motorrad","Helm"],
+  ["Lastwagen","Fracht"], ["Straßenbahn","Oberleitung"], ["Flugzeug","Turbulenz"], ["Schiff","Kreuzfahrt"], ["Fähre","Überfahrt"],
+  ["Kanu","Stromschnelle"], ["Gondel","Venedig"], ["Kutsche","Holpern"], ["Schlitten","Schnee"], ["Wohnmobil","Urlaub"],
+  ["Feuerwehrauto","Leiter"], ["Müllwagen","Tonne"], ["Rollstuhl","Räder"], ["Kinderwagen","Spaziergang"],
+  ["Einrad","Zirkus"], ["Quad","Gelände"],
+
+  // ---------- Natur & Wetter ----------
+  ["Vulkan","Lava"], ["Regenbogen","Farben"], ["Wasserfall","Rauschen"], ["Gewitter","Blitz"], ["Wüste","Dünen"],
+  ["Höhle","Echo"], ["Insel","Palme"], ["Gletscher","Schmelzen"], ["Nebel","Sicht"], ["Sonnenuntergang","Abendrot"],
+  ["Korallenriff","Fische"], ["Dschungel","Lianen"], ["Berg","Gipfel"], ["Tal","Senke"], ["Hügel","Sanft"],
+  ["Fluss","Ufer"], ["See","Boot"], ["Meer","Salz"], ["Ozean","Tiefe"], ["Teich","Seerosen"],
+  ["Bach","Plätschern"], ["Quelle","Ursprung"], ["Wiese","Blumen"], ["Feld","Getreide"], ["Moor","Sumpf"],
+  ["Klippe","Abgrund"], ["Sonne","Hitze"], ["Mond","Phasen"], ["Stern","Funkeln"],
+  ["Komet","Schweif"], ["Planet","Umlaufbahn"], ["Regen","Tropfen"], ["Schnee","Flocken"], ["Sturm","Böen"],
+  ["Hagel","Körner"], ["Tornado","Wirbel"], ["Erdbeben","Risse"], ["Lawine","Alpen"], ["Überschwemmung","Sandsäcke"],
+  ["Wolke","Himmel"], ["Herbst","Laub"],
+
+  // ---------- Pflanzen ----------
+  ["Rose","Dornen"], ["Tulpe","Zwiebel"], ["Sonnenblume","Gelb"], ["Kaktus","Trocken"], ["Eiche","Rinde"],
+  ["Tanne","Nadeln"], ["Palme","Kokosnuss"], ["Gras","Mähen"], ["Kürbis","Orange"], ["Löwenzahn","Pusteblume"],
+
+  // ---------- Körper & Gesundheit ----------
+  ["Herz","Schlagen"], ["Gehirn","Denken"], ["Knochen","Skelett"], ["Muskel","Kraft"], ["Zahn","Beißen"],
+  ["Auge","Sehen"], ["Ohr","Hören"], ["Nase","Riechen"], ["Mund","Zunge"], ["Hand","Greifen"],
+  ["Fuß","Zehen"], ["Fieber","Thermometer"], ["Pflaster","Wunde"], ["Gips","Bruch"],
+
+  // ---------- Musik ----------
+  ["Gitarre","Saiten"], ["Klavier","Tasten"], ["Geige","Bogen"], ["Trompete","Blasen"], ["Schlagzeug","Becken"],
+  ["Flöte","Löcher"], ["Harfe","Engel"], ["Akkordeon","Balg"], ["Mundharmonika","Blues"], ["Saxophon","Jazz"],
+  ["Konzert","Publikum"], ["Oper","Arie"], ["Chor","Stimmen"], ["Orchester","Dirigent"], ["Mikrofon","Singen"],
+  ["Lied","Melodie"], ["Karaoke","Text"], ["DJ","Plattenteller"], ["Festival","Zeltplatz"], ["Radio","Sender"],
+
+  // ---------- Technik ----------
+  ["Handy","Display"], ["Computer","Tastatur"], ["Laptop","Akku"], ["Tablet","Wischen"], ["Drucker","Patrone"],
+  ["Kamera","Linse"], ["Drohne","Propeller"], ["Roboter","Maschine"], ["Satellit","Funk"], ["Fernbedienung","Kanal"],
+  ["Lautsprecher","Bass"], ["Ladekabel","Stecker"], ["Batterie","Plus"], ["Steckdose","Strom"], ["Glühbirne","Idee"],
+  ["Internet","Online"], ["Passwort","Geheim"], ["Videospiel","Controller"], ["Smartwatch","Schritte"], ["Navi","Route"],
+  ["Taschenrechner","Zahlen"], ["Thermometer","Temperatur"], ["Waage","Gewicht"], ["Kompass","Norden"], ["Fernglas","Entfernung"],
+
+  // ---------- Fantasie & Märchen ----------
+  ["Drache","Feuer"], ["Einhorn","Mythos"], ["Hexe","Besen"], ["Fee","Zauberstab"], ["Zwerg","Mine"],
+  ["Riese","Groß"], ["Geist","Spuk"], ["Vampir","Eckzähne"], ["Zombie","Untot"], ["Werwolf","Vollmond"],
+  ["Meerjungfrau","Flosse"], ["Prinzessin","Erbse"], ["Weihnachtsmann","Geschenke"], ["Osterhase","Eier"], ["Schneemann","Kohle"],
+  ["Superheld","Umhang"], ["Alien","Ufo"], ["Yeti","Himalaya"], ["Schatzkarte","Kreuz"], ["Zaubertrank","Kessel"],
+
+  // ---------- Schule ----------
+  ["Tafel","Kreide"], ["Schulbus","Morgen"], ["Klassenarbeit","Nervös"], ["Zeugnis","Ferien"], ["Pause","Klingel"],
+  ["Hausaufgaben","Abend"], ["Schulranzen","Erstklässler"], ["Mathematik","Rechnen"], ["Geschichte","Vergangenheit"], ["Biologie","Zellen"],
+  ["Klassenzimmer","Pult"], ["Schulhof","Aufsicht"], ["Direktor","Chef"], ["Abitur","Reife"], ["Uni","Hörsaal"],
+  ["Federmappe","Stifte"], ["Schwamm","Nass"], ["Landkarte","Atlas"], ["Globus","Drehen"], ["Wörterbuch","Nachschlagen"],
+
+  // ---------- Feste & Feiern ----------
+  ["Weihnachten","Tannenbaum"], ["Ostern","Eiersuche"], ["Silvester","Feuerwerk"], ["Karneval","Kostüm"], ["Halloween","Kürbis"],
+  ["Geburtstag","Torte"], ["Hochzeit","Braut"], ["Taufe","Pfarrer"], ["Party","Musik"],
+  ["Geschenk","Schleife"], ["Luftballon","Helium"], ["Konfetti","Streuen"], ["Picknick","Decke"], ["Grillen","Rost"],
+
+  // ---------- Spielzeug & Spiele ----------
+  ["Teddy","Kuscheln"], ["Puppe","Haare"], ["Lego","Steine"], ["Ball","Rollen"], ["Kreisel","Drehen"],
+  ["Würfel","Augen"], ["Memory","Paare"], ["Mikado","Stäbchen"], ["Monopoly","Straßen"], ["Domino","Reihe"],
+  ["Kartenspiel","Mischen"], ["Seifenblasen","Ring"], ["Trampolin","Springen"], ["Schaukel","Schwung"], ["Sandkasten","Förmchen"]
+];
+</script>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+/* Imposter: reine Spielregeln (ohne Anzeige) */
+/* weniger als die Hälfte der Spieler, mindestens 1 */
+const maxImposters = n => Math.max(1, Math.floor((n - 1) / 2));
+/* winner: "crew" | "imp" | null. out: rausgeschmissene Nicht-Imposter, sie bekommen nichts */
+function roundPoints(n, imps, winner, out){
+  return Array.from({ length: n }, (_, k) => {
+    if(winner === "imp") return imps.has(k) ? 2 : 0;
+    if(winner === "crew") return imps.has(k) || out.has(k) ? 0 : 1;
+    return 0;
+  });
+}
+
+const { ui, escHtml: esc } = App;   /* Namen und Wörter nur maskieren, keine Icons */
+const USED_MAX = 200;                /* so viele Wörter kommen nicht gleich wieder */
+const PHASES = ["reveal", "play", "result", "rank"];
+
+/* ---------- Wörter laden (aus dem Block oben) ---------- */
+const WORDS_OK = (typeof WORDS !== "undefined") && App.isFilled(WORDS);
+const WORD_LIST = WORDS_OK ? WORDS : [];
+
+/* ---------- State ---------- */
+const S = {
+  players: [],      // [{name, points}]
+  hint: true,
+  imposters: 1,
+  used: [],         // zuletzt gespielte Wörter
+  game: null        // laufende bzw. zuletzt beendete Runde
+};
+
+/* ---------- Speicher: nur lokal (localStorage) ---------- */
+const packGame = g => g && { w: g.word, t: g.hint, th: g.withHint ? 1 : 0, m: [...g.imps], o: [...g.out],
+  x: g.idx, s: g.starter, ph: g.phase, gn: g.gains };
+/* n = Spielerzahl. Ungültiges wirft, dann bewahrt common.js das Original auf. */
+function unpackGame(r, n){
+  if(!r) return null;
+  const index = x => Number.isInteger(x) && x >= 0 && x < n;
+  if(typeof r.w !== "string" || typeof r.t !== "string" || !PHASES.includes(r.ph) || !index(r.x) || !index(r.s) ||
+     !Array.isArray(r.m) || !r.m.length || !r.m.every(index) || !Array.isArray(r.o) || !r.o.every(index) ||
+     (r.ph === "rank" && !(Array.isArray(r.gn) && r.gn.length === n && r.gn.every(Number.isFinite)))) throw new Error("Spielstand");
+  /* aufgedeckte Karten werden nie wiederhergestellt */
+  return { word: r.w, hint: r.t, withHint: r.th === 1, imps: new Set(r.m), out: new Set(r.o), idx: r.x,
+           starter: r.s, phase: r.ph, gains: r.gn || null, revealed: false };
+}
+const store = App.store.create("imposter", {
+  defaults: { players: [], hint: true, imposters: 1, used: [], game: null },
+  encode: s => ({
+    p: s.players.map(p => [p.name, p.points]),
+    h: s.hint ? 1 : 0,
+    i: s.imposters,
+    u: s.used,
+    g: packGame(s.game)
+  }),
+  decode: d => {
+    const players = (d.p || []).map(x => ({ name: String(x[0]), points: Number(x[1]) || 0 }));
+    return {
+      players,
+      hint: d.h !== 0,
+      imposters: Math.max(1, Number(d.i) || 1),
+      used: Array.isArray(d.u) ? d.u.map(String).slice(-USED_MAX) : [],
+      game: unpackGame(d.g, players.length)
+    };
+  },
+  validate: d => Array.isArray(d.players)
+});
+
+const save = () => store.save(S);
+
+App.store.check();
+Object.assign(S, store.load());
+
+/* ---------- Helpers ---------- */
+const maxImp = () => maxImposters(S.players.length);
+/* true, solange eine Runde noch nicht gewertet ist */
+const roundOpen = () => !!S.game && S.game.phase !== "rank";
+function toPhase(phase){ S.game.phase = phase; S.game.revealed = false; save(); App.go(phase); }
+
+/* ---------- Spiel starten ---------- */
+function startGame(){
+  const n = S.players.length;
+  if(!WORDS_OK) return App.toast("Wörterdatei fehlt");
+  if(!App.checkPlayers(n)) return;
+  if(S.imposters > maxImp()) S.imposters = maxImp();
+  let pool = WORD_LIST.filter(w => !S.used.includes(w[0]));
+  if(!pool.length) pool = WORD_LIST;
+  const pick = pool[Math.floor(Math.random() * pool.length)];
+  S.used = [...S.used.filter(w => w !== pick[0]), pick[0]].slice(-USED_MAX);
+  const imps = new Set(App.shuffle(S.players.map((_, i) => i)).slice(0, S.imposters));
+  S.game = { word: pick[0], hint: pick[1], withHint: S.hint, imps, out: new Set(), idx: 0, revealed: false,
+             starter: Math.floor(Math.random() * n), phase: "reveal", gains: null };
+  save();
+  App.go("reveal");
+}
+
+function finishRound(winner){
+  const g = S.game;
+  g.gains = roundPoints(S.players.length, g.imps, winner, g.out);
+  S.players.forEach((p, k) => p.points += g.gains[k]);
+  toPhase("rank");
+}
+/* Punktevergabe zurücknehmen und zur Auflösung zurück */
+function undoPoints(){
+  S.players.forEach((p, k) => p.points -= S.game.gains[k]);
+  S.game.gains = null;
+  toPhase("result");
+  App.toast("Punktevergabe zurückgenommen");
+}
+
+/* ---------- Screens ---------- */
+/* Schutz vor Doppeltipp: so lange bleibt eine neue Karte sicher verdeckt */
+const SHOW_GUARD_MS = 500;
+let hiddenSince = 0;
+
+function renderHome(){
+  const n = S.players.length;
+  const open = roundOpen();
+  App.render(
+    ui.topbar(null, { info: true }) +
+    ui.header("IMPOSTER", "Wer kennt das Wort nicht?") +
+    ui.missingFile("imposter.html", WORDS_OK) +
+    (open ? ui.card("Laufende Runde",
+      `<div class="row">
+         ${ui.btn(":play: Weiterspielen", { grow: true, action: "cont" })}
+         ${ui.btn("Verwerfen", { kind: "ghost", grow: true, action: "discard", confirm: true })}
+       </div>`) : "") +
+    ui.playerCard({
+      players: S.players,
+      points: true,
+      locked: open,
+      onAdd: name => { S.players.push({ name, points: 0 }); S.game = null; save(); },
+      onDelete: i => {
+        S.players.splice(i, 1);
+        S.game = null;
+        if(S.imposters > maxImp()) S.imposters = maxImp();
+        save();
+      }
+    }) +
+    (open ? "" : ui.settings([
+      { type: "switch", title: "Tipp für Imposter", desc: "Imposter bekommen ein Tipp-Wort", on: S.hint, action: "hint", label: "Tipp" },
+      { type: "stepper", title: "Anzahl Imposter", desc: `Max. ${maxImp()} bei ${n} Spielern`,
+        value: Math.min(S.imposters, maxImp()), dec: "impdec", inc: "impinc" }
+    ])) +
+    ui.storageCard([
+      { kind: "resetPoints", run: () => { S.players.forEach(p => p.points = 0); if(!roundOpen()) S.game = null; save(); } },
+      { kind: "clearAll", run: () => { S.players = []; S.imposters = 1; S.used = []; S.game = null; save(); } }
+    ]) +
+    (open ? "" : ui.bottom(ui.btn("Spiel starten", { block: true, action: "start", disabled: n < 3 || !WORDS_OK })))
+  );
+}
+
+function renderRules(){
+  App.render(ui.rules({
+    sub: "So funktioniert Imposter",
+    sections: [
+      { h: ":target: Idee",
+        p: "Alle Spieler bekommen dasselbe geheime Wort – außer dem Imposter. Er kennt das Wort nicht und muss so tun, als ob. Die Crew will den Imposter finden, der Imposter will unentdeckt bleiben." },
+      { h: ":phone: Vorbereitung",
+        ul: [
+          "Mindestens 3 Spieler eintragen.",
+          "Anzahl der Imposter einstellen (weniger als die Hälfte der Spieler).",
+          "Tipp für Imposter ein- oder ausschalten."
+        ] },
+      { h: ":mute: Wörter verteilen",
+        ol: [
+          "Das Handy geht in der Reihenfolge herum, in der die Namen eingetragen sind. Der Spieler, dessen Name angezeigt wird, tippt auf die Karte.",
+          "Crew-Mitglieder sehen das geheime Wort. Imposter sehen „IMPOSTER“.",
+          "Ist der Tipp an, bekommt der Imposter zusätzlich ein einzelnes Tipp-Wort. Es ist nur ein vager Anhaltspunkt, nicht das geheime Wort selbst.",
+          "Mit „Verstanden“ wird die Karte wieder verdeckt und das Handy weitergegeben."
+        ] },
+      { h: ":chat: Diskussion",
+        p: "Ein zufälliger Spieler beginnt. Danach sagt reihum jeder einen Begriff, der zum Wort passt, aber nicht zu offensichtlich ist. Ihr könnt frei diskutieren und Verdächtige befragen, so lange ihr wollt.",
+        ul: [
+          "Die Crew will zeigen, dass sie das Wort kennt, ohne es dem Imposter zu verraten.",
+          "Der Imposter hört gut zu und versucht, sich unauffällig anzupassen."
+        ] },
+      { h: ":vote: Abstimmung",
+        p: "Wenn ihr euch sicher genug fühlt, stimmt ihr gemeinsam ab, wer der Imposter ist. Danach tippt ihr auf „Zur Auflösung“." },
+      { h: ":trophy: Punkte",
+        ul: [
+          "**Crew gewinnt** (Imposter enttarnt): +1 Punkt für jeden Crew-Spieler.",
+          "**Imposter gewinnt** (nicht erwischt): +2 Punkte für jeden Imposter.",
+          "Wer rausgeschmissen wurde, aber kein Imposter war, wird bei der Auflösung angetippt und bekommt keinen Punkt.",
+          "Nach der Punktevergabe seht ihr das Ranking und könnt eine neue Runde starten."
+        ] },
+      { h: ":bulb: Tipps",
+        ul: [
+          "Mit mehreren Imposter ist es schwerer, sie alle zu finden.",
+          "Namen, Punkte und die laufende Runde werden automatisch gespeichert.",
+          "Eine vergebene Wertung kannst du im Ranking zurücknehmen."
+        ] }
+    ]
+  }));
+}
+
+function renderReveal(){
+  const g = S.game, n = S.players.length;
+  const pi = g.idx;   /* immer in der eingegebenen Reihenfolge */
+  const name = S.players[pi].name;
+  const isImp = g.imps.has(pi);
+  let card;
+  if(!g.revealed){
+    hiddenSince = performance.now();
+    card = `<div class="secret hidden enter" data-a="show">
+      <div class="emoji">${App.icon("tap")}</div><div class="big">Tippen zum Aufdecken</div>
+      <div class="muted">Nur du darfst schauen!</div></div>`;
+  }else if(isImp){
+    card = `<div class="secret imp open">
+      <div class="emoji">${App.icon("spy")}</div><div class="word">IMPOSTER</div>
+      ${g.withHint ? `<div class="muted">Dein Tipp</div><div class="tag bigtag">${esc(g.hint)}</div>`
+               : `<div class="muted">Du kennst das Wort nicht. Tarne dich!</div>`}
+    </div>`;
+  }else{
+    card = `<div class="secret crew open">
+      <div class="emoji">${App.icon("key")}</div><div class="muted">Das geheime Wort</div>
+      <div class="word">${esc(g.word)}</div></div>`;
+  }
+  App.render(
+    ui.topbar(null, { menu: true, confirm: true }) +
+    `<div class="center">
+      ${ui.progress(n, g.idx + 1)}
+      <div>
+        <div class="muted">Spieler ${g.idx + 1} von ${n}</div>
+        <div class="big">${esc(name)}</div>
+      </div>
+      ${card}
+      ${g.revealed
+        ? ui.btn(g.idx + 1 < n ? "Verstanden – weitergeben" : "Verstanden – Spiel starten", { block: true, action: "next" })
+        : ""}
+    </div>`
+  );
+}
+
+function renderPlay(){
+  const g = S.game;
+  App.render(
+    ui.topbar(null, { menu: true, confirm: true }) +
+    `<div class="center">
+      ${ui.header("DISKUSSION", `${g.imps.size} Imposter · Tipp ${g.withHint ? "an" : "aus"}`, "md")}
+      ${ui.card("", `
+        <div class="muted">Es beginnt</div>
+        <div class="big starter">${esc(S.players[g.starter].name)}</div>
+        <div class="muted" style="font-size:var(--fs-text)">Sagt reihum Begriffe zum Wort und diskutiert, so lange ihr wollt. Stimmt ab, sobald ihr bereit seid.</div>`)}
+      ${ui.btn("Zur Auflösung", { block: true, action: "resolve" })}
+    </div>`
+  );
+}
+
+function renderResult(){
+  const g = S.game;
+  const crew = S.players.map((p, i) => g.imps.has(i) ? "" :
+    `<button class="chip out ${g.out.has(i) ? "on" : ""}" data-a="out" data-i="${i}" aria-pressed="${g.out.has(i)}">${esc(p.name)}</button>`).join("");
+  const imps = [...g.imps].map((i, k) => `<span class="impname" style="animation-delay:${.15 + k * .12}s">${App.icon("spy")} ${esc(S.players[i].name)}</span>`).join("");
+  App.render(
+    ui.topbar(null, { menu: true, confirm: true }) +
+    `<div class="center">
+      ${ui.header("AUFLÖSUNG", "", "md")}
+      ${ui.card("", `
+        <div class="muted">Das Wort war</div>
+        <div class="big" style="margin:6px 0 4px">${esc(g.word)}</div>
+        ${g.withHint ? ui.tag("Tipp: " + g.hint) : ""}
+        <div class="muted" style="margin:16px 0 6px">${g.imps.size > 1 ? "Die Imposter waren" : "Der Imposter war"}</div>
+        <div>${imps}</div>`)}
+      ${ui.card("Rausgeschmissen, aber kein Imposter?", `<div class="chips">${crew}</div>` +
+        ui.hint("Angetippte Spieler bekommen keinen Punkt."))}
+      <div>
+        <div class="muted" style="margin-bottom:var(--sp-10)">Wer hat gewonnen?</div>
+        <div class="row">
+          ${ui.btn("Crew", { kind: "ok", grow: true, action: "crewwin", sub: "+1 Punkt je Spieler", subLine: true })}
+          ${ui.btn("Imposter", { kind: "bad", grow: true, action: "impwin", sub: "+2 Punkte je Imposter", subLine: true })}
+        </div>
+        <button class="link" data-a="nopoints">Ohne Punkte beenden</button>
+      </div>
+    </div>`
+  );
+}
+
+function renderRank(){
+  const rows = S.players.map((p, i) => ({ name: p.name, total: p.points, gain: S.game.gains[i],
+    sub: S.game.out.has(i) ? "Rausgeschmissen" : "" }));
+  App.render(
+    ui.topbar(null, { menu: true }) +
+    ui.header("RANKING", "Aktueller Punktestand", "md") +
+    ui.card("", ui.ranking(rows, { hideZero: true })) +
+    ui.btn(":undo: Punktevergabe rückgängig", { kind: "ghost", block: true, action: "undopoints" }) +
+    ui.bottom(ui.btn(":repeat: Noch eine Runde", { block: true, action: "again" }))
+  );
+}
+
+/* ---------- Events ---------- */
+App.on((a, el, i) => {
+  switch(a){
+    case "menu": if(S.game) S.game.revealed = false; break;   /* Rest übernimmt common.js (zurück zum Start) */
+    case "cont": App.go(S.game.phase); break;
+    case "discard": S.game = null; save(); App.refresh(); break;
+    case "undopoints": undoPoints(); break;
+    case "hint": S.hint = !S.hint; save(); App.refresh(); break;
+    case "impinc":
+      if(S.imposters < maxImp()){ S.imposters++; save(); }
+      else App.toast("Mehr Spieler für mehr Imposter nötig");
+      App.refresh(); break;
+    case "impdec": if(S.imposters > 1){ S.imposters--; save(); } App.refresh(); break;
+    case "start":
+    case "again": startGame(); break;
+    case "show":
+      if(performance.now() - hiddenSince < SHOW_GUARD_MS) break;
+      S.game.revealed = true; App.refresh(); break;
+    case "next":
+      if(S.game.idx + 1 >= S.players.length) toPhase("play");
+      else { S.game.idx++; toPhase("reveal"); }
+      break;
+    case "resolve": toPhase("result"); break;
+    case "out": {   /* nur den Knopf umschalten, damit nichts neu animiert wird */
+      const out = S.game.out;
+      out.has(i) ? out.delete(i) : out.add(i);
+      el.classList.toggle("on", out.has(i));
+      el.setAttribute("aria-pressed", out.has(i));
+      save();
+      break;
+    }
+    case "crewwin": finishRound("crew"); break;
+    case "impwin": finishRound("imp"); break;
+    case "nopoints": finishRound(null); break;
+  }
+});
+
+/* ---------- Start ---------- */
+App.wake.on();   /* Display bleibt an */
+document.addEventListener("click", () => App.wake.on());   /* falls der Browser erst einen Tipp verlangt */
+App.screens({ home: renderHome, rules: renderRules, reveal: renderReveal, play: renderPlay, result: renderResult, rank: renderRank }, { home: "home" });
+App.go("home");
+</script>
+</body>
+</html>

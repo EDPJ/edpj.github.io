@@ -258,7 +258,7 @@ function renderSaved(){
         </button>
         <button class="icon" data-a="del" data-leave=".player" data-i="${i}" aria-label="Löschen">${App.icon("close")}</button>
       </div>`).join("")
-    : ui.empty("Noch nichts gespeichert."));
+    : "");
 }
 
 /* ---------- Aufbau ---------- */
@@ -346,6 +346,7 @@ App.on((a, el, i) => {
       }
       return true;
     case "clear":                     /* kommt erst nach der Sicherheitsabfrage an */
+      st.remove();
       saved = [];
       { const ok = saveStore(); App.refresh(); if(ok) App.toast(App.text.msg.clearAll, "info", 1500); }
       return true;
@@ -359,6 +360,7 @@ document.addEventListener("visibilitychange", () => {
 
 App.store.check();
 saved = st.load().saved;
+st.watch(() => { saved = st.load().saved; renderSaved(); });
 App.screens({ home: renderMain });
 App.go("home");
 

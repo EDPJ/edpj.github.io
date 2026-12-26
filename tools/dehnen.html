@@ -160,6 +160,12 @@ function load(){
 }
 App.store.check();
 load();
+st.watch(() => {
+  const at = S.current;
+  load();
+  if(App.screen === "home") App.refresh();
+  else S.current = at;   /* laufende Übung nicht wechseln */
+});
 
 App.onNewDay(() => {
   S.done = []; S.current = 0;

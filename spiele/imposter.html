@@ -286,6 +286,19 @@ const save = () => store.save(S);
 App.store.check();
 Object.assign(S, store.load());
 
+/* Anderer Tab hat gespeichert: neu laden. Karten sind danach wieder verdeckt. */
+store.watch(() => {
+  const before = JSON.stringify(packGame(S.game)), revealed = !!S.game && S.game.revealed;
+  Object.assign(S, store.load());
+  const at = App.screen, g = S.game;
+  if(g && JSON.stringify(packGame(g)) === before) g.revealed = revealed;
+  if(at === "home") return App.refresh();
+  if(!g) return App.go("home");
+  if(at === "rules") return;
+  if(at !== g.phase) return App.go(g.phase);
+  App.refresh();
+});
+
 /* ---------- Helpers ---------- */
 const maxImp = () => maxImposters(S.players.length);
 /* true, solange eine Runde noch nicht gewertet ist */
@@ -359,7 +372,7 @@ function renderHome(){
     ])) +
     ui.storageCard([
       { kind: "resetPoints", run: () => { S.players.forEach(p => p.points = 0); if(!roundOpen()) S.game = null; save(); } },
-      { kind: "clearAll", run: () => { S.players = []; S.imposters = 1; S.used = []; S.game = null; save(); } }
+      { kind: "clearAll", run: () => { store.remove(); S.players = []; S.imposters = 1; S.used = []; S.game = null; save(); } }
     ]) +
     (open ? "" : ui.bottom(ui.btn("Spiel starten", { block: true, action: "start", disabled: n < 3 || !WORDS_OK })))
   );

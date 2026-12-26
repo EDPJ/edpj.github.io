@@ -499,7 +499,7 @@ function renderHome(){
     App.ui.lastResult(last) +
     App.ui.storageCard([
       { kind:"resetRecord", run:() => { D.rec = defaults().rec; D.last = null; if(D.game) D.game.rec = null; save(); } },
-      { kind:"clearAll",    run:() => { D = defaults(); R = null; save(); } }
+      { kind:"clearAll",    run:() => { St.remove(); D = defaults(); R = null; save(); } }
     ])
   );
 }
@@ -688,6 +688,23 @@ App.on((a, el, i) => {
     case "thints": D.set.hints = !D.set.hints; save(); App.refresh(); return true;
     case "lvdec": D.set.level = Math.max(1, D.set.level - 1); save(); App.refresh(); return true;
     case "lvinc": D.set.level = Math.min(3, D.set.level + 1); save(); App.refresh(); return true;
+  }
+});
+
+/* ---------- Anderer Tab ---------- */
+St.watch(() => {
+  const before = JSON.stringify(R && R.g);
+  D = St.load();
+  if(!R){ if(App.screen === "home") App.refresh(); return; }
+  const rt = D.game ? build(D.game) : null;
+  const same = !!rt && JSON.stringify(rt.g) === before;
+  R = rt;
+  if(!same){ clearTimeout(cpuT); thinking = false; overlay = R && R.over ? "over" : null; }
+  if(App.screen === "home") App.refresh();
+  else if(!R) App.go("home");
+  else if(App.screen === "play"){
+    paint(false);
+    if(!same) schedCpu();
   }
 });
 

@@ -337,7 +337,7 @@ function renderHome(){
     App.ui.lastResult(last) +
     App.ui.storageCard([
       { kind:"resetRecord", run:() => { D.best = {}; D.last = null; save(); } },
-      { kind:"clearAll",    run:() => { D = { games:{}, best:{}, last:null }; G = null; save(); } }
+      { kind:"clearAll",    run:() => { St.remove(); D = { games:{}, best:{}, last:null }; G = null; save(); } }
     ])
   );
 }
@@ -462,7 +462,7 @@ function updateUI(){
     ov.innerHTML = `<div class="big">${App.icon("party")} ${TARGET} geschafft!</div>
       <p>Stark! Spiel weiter und knacke noch höhere Zahlen.</p>
       <button class="btn ok" data-a="dismiss">Weiterspielen</button>
-      <button class="btn ghost" data-a="newnow">Neues Spiel</button>`;
+      <button class="btn ghost" data-a="newnow" data-confirm>Neues Spiel</button>`;
     ov.classList.add("show");
   }else{
     ov.classList.remove("show");
@@ -500,6 +500,24 @@ function bindSwipe(board){
   board.addEventListener("pointercancel", () => { sid = null; });
   board.addEventListener("touchmove", e => e.preventDefault(), { passive:false });
 }
+
+/* ---------- Anderer Tab ---------- */
+St.watch(() => {
+  const before = JSON.stringify(G);
+  D = St.load();
+  if(!G){ if(App.screen === "home") App.refresh(); return; }
+  G = D.games[N] || null;
+  if(!G){ overlay = null; if(App.screen === "home") App.refresh(); else App.go("home"); return; }
+  if(App.screen === "home"){ App.refresh(); return; }
+  if(JSON.stringify(G) === before) return;
+  overlay = G.over ? "over" : null;
+  fx.clear();
+  if(App.screen === "play"){
+    els.forEach(el => el.remove());
+    els.clear();
+    renderTiles();
+  }
+});
 
 /* ---------- Start ---------- */
 App.screens({ home: renderHome, rules: renderRules, play: renderPlay });

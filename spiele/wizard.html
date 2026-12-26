@@ -134,7 +134,6 @@ function renderHome(){
     players: S.players,
     locked: !!active,
     min: 3, max: 6,
-    empty: "Noch keine Spieler. Füge 3 bis 6 hinzu.",
     hint: n >= 3 && n <= 6 ? `${totalRounds(n)} Runden bei ${n} Spielern` : "",
     onAdd: name => { S.players.push(name); save(); },
     onDelete: i => { S.players.splice(i, 1); save(); }
@@ -145,7 +144,7 @@ function renderHome(){
   ]);
 
   const storage = ui.storageCard([
-    { kind: "clearAll", run: () => { S.players = []; S.game = null; save(); } }
+    { kind: "clearAll", run: () => { store.remove(); S.players = []; S.game = null; save(); } }
   ]);
 
   const bottom = ui.bottom(active
@@ -282,7 +281,7 @@ function renderTable(){
       ? `<div class="tblwrap"><table>${head}${body}${totRow}</table></div>` +
         ui.hint("Tippe auf eine Runde, um sie zu korrigieren.") +
         `<div style="margin-top:var(--sp-14)">${ui.card("Ranking", nameRanking(tot))}</div>`
-      : ui.card("", ui.empty("Noch keine Runde abgeschlossen.")))
+      : "")
   );
 }
 
@@ -371,6 +370,22 @@ App.on((a, el, i) => {
       if (sum(S.draft.won) !== S.edit + 1) return;
       S.game.rounds[S.edit] = S.draft; save(); App.go("table"); break;
   }
+});
+
+/* ---------- Anderer Tab ---------- */
+store.watch(() => {
+  const id = g => g && JSON.stringify([g.names, g.dealer0]);
+  const before = id(S.game);
+  Object.assign(S, store.load());
+  const at = App.screen, g = S.game;
+  if (at === "home") return App.refresh();
+  if (!g) return App.go("home");
+  if (at === "rules") return;
+  /* anderes Spiel: angefangene Korrektur verwerfen */
+  if (id(g) !== before) return App.go("home");
+  if (at === "final" && !g.finished) return App.go("round");
+  if (at === "round" && g.finished) return App.go("final");
+  App.refresh();
 });
 
 /* ---------- Start ---------- */

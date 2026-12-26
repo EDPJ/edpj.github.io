@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Counter</title>
+<script src="../common.js" data-icon="counter"></script>
+<style>
+  .val{font-size:72px;font-weight:900;text-align:center;line-height:1.1;font-variant-numeric:tabular-nums}
+  .cname{text-align:center;color:var(--muted);font-weight:700;overflow-wrap:anywhere}
+  .plus{display:block;width:100%;font-size:34px;padding:22px;margin:12px 0 10px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+const { ui, escHtml: esc } = App;   /* Namen nur maskieren, keine Icons */
+const DEFAULTS = () => [];
+const store = App.store.create("counter", { defaults: DEFAULTS(), validate: d => Array.isArray(d) });
+/* gespeicherte Einträge prüfen */
+let list = store.load().filter(c => c && typeof c === "object")
+  .map(c => ({ n: Array.from(String(c.n)).slice(0, 30).join(""), v: Number.isFinite(c.v) ? c.v : 0 }));
+/* kleinste noch freie Nummer */
+function nextName(){
+  let k = 1;
+  while(list.some(c => c.n === "Zähler " + k)) k++;
+  return "Zähler " + k;
+}
+const save = () => store.save(list);
+
+function render(){
+  App.render(
+    ui.topbar() +
+    ui.header("COUNTER", "Tippe auf Plus zum Zählen", "md") +
+    (list.length ? "" : ui.empty("Noch keine Zähler. Lege unten einen an.")) +
+    list.map((c, i) => ui.card("", `
+      <div class="cname">${esc(c.n)}</div>
+      <div class="val">${c.v}</div>
+      <button class="btn plus" data-a="inc" data-i="${i}" aria-label="Plus eins">${App.icon("plus")}</button>
+      <div class="row">
+        ${ui.btn(":minus:", { kind: "ghost", grow: true, action: "dec", i })}
+        ${ui.btn("Auf 0", { kind: "ghost", grow: true, action: "zero", i, confirm: true })}
+        ${ui.btn("Löschen", { kind: "ghost", grow: true, action: "del", i, confirm: true, leave: ".card" })}
+      </div>`)).join("") +
+    ui.card("Neuer Zähler", ui.addForm("newForm", "newName", 30)) +
+    ui.storageCard([{ kind: "clearAll", run: () => { list = DEFAULTS(); save(); } }])
+  );
+}
+
+App.screens({ home: render });
+App.on((a, el, i) => {
+  const c = list[i];
+  if(a === "inc"){ c.v++; }
+  else if(a === "dec") c.v--;
+  else if(a === "zero") c.v = 0;
+  else if(a === "del") list.splice(el.dataset.i, 1);
+  else return;
+  save(); App.refresh();
+});
+document.addEventListener("submit", e => {
+  if(e.target.id !== "newForm") return;
+  e.preventDefault();
+  list.push({ n: document.getElementById("newName").value.trim() || nextName(), v: 0 });
+  document.activeElement.blur();   /* Tastatur schließen */
+  save(); App.refresh();
+});
+App.store.check();
+App.wake.on();
+App.go("home");
+</script>
+</body>
+</html>

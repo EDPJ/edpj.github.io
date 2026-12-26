@@ -1767,21 +1767,27 @@ const num = v => v.toFixed(1).replace('.', ',');
 const toKg = t => Math.round(Number(String(t).trim().replace(',', '.')) * 10) / 10;
 const KG_MIN = 20, KG_MAX = 400, TICK = 8, KG_START = 70; // TICK: Pixel je 0,1 kg
 const KG_GOAL = 63;
-let wSel = KG_START, wKey = '', wTouched = false;
+let wSel = KG_START, wKey = '', wTouched = false, wBad = false; // wBad: Eingabefeld ungültig
+function setWeightBad(bad) {
+  wBad = bad;
+  $('weightIn').setAttribute('aria-invalid', bad);
+  $('weightMsg').textContent = bad ? 'Bitte ein Gewicht von ' + KG_MIN + ' bis ' + KG_MAX + ' kg eingeben.' : '';
+}
 const wKeys = () => Object.keys(S.weights).sort();
 function setRuler(v, smooth) {
   $('ruler').scrollTo({ left: Math.round((v - KG_MIN) * 10) * TICK, behavior: smooth ? 'smooth' : 'instant' });
 }
 function paintSave() {
   const v = S.weights[view], b = $('weightSave');
-  b.disabled = v === wSel || (!wKeys().length && !wTouched);
-  b.textContent = v === undefined ? 'Speichern' : v === wSel ? '✓ Gespeichert' : 'Ändern';
+  b.disabled = wBad || v === wSel || (!wKeys().length && !wTouched);
+  b.textContent = v === undefined ? 'Speichern' : v === wSel && !wBad ? '✓ Gespeichert' : 'Ändern';
 }
 function pick(v, from) {
   if (!okKg(v))
     return;
   wSel = v;
   wTouched = true;
+  setWeightBad(false);
   if (from !== 'input')
     $('weightIn').value = num(v);
   if (from !== 'ruler')
@@ -1795,8 +1801,7 @@ function renderWeight() {
   $('weightLabel').textContent = stored === undefined && prevKey ? 'Zuletzt ' + kg(S.weights[prevKey]) : '';
   const key = view + '|' + stored + '|' + base;
   if (key !== wKey) {
-    if (!wKey.startsWith(view + '|'))
-      $('weightMsg').textContent = '';
+    setWeightBad(false);
     wKey = key;
     wSel = base;
     wTouched = false;
@@ -1861,8 +1866,6 @@ function renderHist() {
   ul.replaceChildren();
   renderSum();
   const keys = wKeys().reverse();
-  if (!keys.length)
-    ul.append(el('li', 'cap', 'Noch keine Einträge.'));
   for (const k of keys) {
     const li = el('li'), p = el('span', 'pick'), x = el('button', 'icb', '×');
     x.type = 'button';
@@ -1943,13 +1946,17 @@ function renderHist() {
   on('weightIn', 'focus', () => $('weightIn').select());
   on('weightIn', 'input', () => {
     const v = toKg($('weightIn').value);
-    if (okKg(v)) {
+    if (okKg(v))
       pick(v, 'input');
-      $('weightMsg').textContent = '';
+    else {
+      setWeightBad(true);
+      paintSave();
     }
   });
   on('weightIn', 'blur', () => {
-    $('weightIn').value = num(wSel);
+    // Ungültiges bleibt stehen, sonst würde der letzte Zwischenstand gespeichert
+    if (!wBad)
+      $('weightIn').value = num(wSel);
   });
   on('weightIn', 'keydown', e => {
     if (e.key === 'Enter') {
@@ -1985,7 +1992,6 @@ function renderHist() {
     w.classList.remove('bump');
     void w.offsetWidth;
     w.classList.add('bump');
-    $('weightMsg').textContent = '';
   });
   on('weightHist', 'click', () => {
     renderHist();

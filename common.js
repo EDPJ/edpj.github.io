@@ -210,6 +210,8 @@
     "numbers": '<rect x="3" y="3" width="8" height="8" rx="2"/><rect x="13" y="13" width="8" height="8" rx="2"/><path d="M14 7h6M17 4v6M4 17h6"/>',
     "wizard": '<path d="M3 20h18M6 20l6-17 6 17M9 13l6 3"/>',
     "disc": '<circle cx="12" cy="12" r="8"/><path d="M12 4a8 8 0 0 1 0 16z" fill="currentColor"/>',
+    "four": '<rect x="3" y="3" width="18" height="18" rx="3"/><path d="M8 8h.01M16 8h.01M8 16h.01M16 16h.01M12 12h.01" stroke-width="3.2"/>',
+    "ship": '<path d="M3 14h18l-3 6H6zM7 14V9h10v5M12 9V4"/>',
     "stretch": '<circle cx="12" cy="4.5" r="2"/><path d="M5 3l7 5 7-5M12 8v7l-3.5 6M12 15l3.5 6"/>',
     "music": '<path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/>',
     "metronome": '<path d="M8 3h8l3 18H5zM12 15l5-9M6.5 15h11"/>',

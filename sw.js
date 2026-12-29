@@ -5,7 +5,7 @@
    NEUE DATEIEN hier eintragen und die Versionsnummer in CACHE erhöhen. */
 "use strict";
 const PREFIX = "edpj-";   /* der Ursprung wird evtl. mit anderen Projekten geteilt */
-const CACHE = PREFIX + "v9";
+const CACHE = PREFIX + "v10";
 const WAIT_MS = 3000;     /* so lange wird auf das Netz gewartet */
 const FILES = [
   "common.js",
@@ -15,6 +15,8 @@ const FILES = [
   "spiele/double-it.html",
   "spiele/imposter.html",
   "spiele/reversi.html",
+  "spiele/schiffe-versenken.html",
+  "spiele/vier-gewinnt.html",
   "spiele/wizard.html",
   "tools/counter.html",
   "tools/dehnen.html",

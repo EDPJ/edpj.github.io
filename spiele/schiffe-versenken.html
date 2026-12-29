@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Schiffeversenken</title>
+<script src="../common.js" data-icon="ship"></script>
+<style>
+  .recrow{display:flex;align-items:center;gap:var(--sp-12);padding:var(--sp-10) var(--sp-12);background:var(--card2);border:1px solid var(--line);
+    border-radius:var(--r-btn);}
+  .recrow + .recrow{margin-top:var(--sp-8)}
+  .recsep{height:1px;background:var(--line);margin:var(--sp-12) var(--sp-4)}
+  .recrow .nm{font-weight:700;font-size:var(--fs-text)}
+  .recrow .cols{display:flex;gap:var(--sp-14);flex:none}
+  .recrow .col{text-align:center;min-width:46px}
+  .recrow .col b{display:block;font-size:var(--fs-title);font-weight:900;font-variant-numeric:tabular-nums;line-height:1.2}
+  .recrow .col small{display:block;font-size:var(--fs-xxs);letter-spacing:var(--ls-label);color:var(--muted);font-weight:700;text-transform:uppercase}
+  .lastbig .num{font-size:34px;line-height:1.2}
+
+  .scores{display:flex;gap:var(--sp-10);margin-bottom:var(--sp-10)}
+  .pl{flex:1;display:flex;align-items:center;gap:var(--sp-10);background:var(--card);border:1px solid var(--line);
+    border-radius:var(--r-row);padding:var(--sp-8) var(--sp-12);transition:border-color var(--t-fade),box-shadow var(--t-fade)}
+  .pl.on{border-color:var(--a2);box-shadow:0 0 18px var(--glow-a2)}
+  .pl .who{min-width:0;flex:1}
+  .pl .who b{display:block;font-size:var(--fs-text);font-weight:800}
+  .pl .who small{display:block;font-size:var(--fs-xs);color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pl .cnt{font-size:var(--fs-stat);font-weight:900;font-variant-numeric:tabular-nums}
+  .status{text-align:center;font-weight:700;font-size:var(--fs-text);color:var(--text-soft);min-height:24px;margin-bottom:var(--sp-10)}
+  .status.think::after{content:"";display:inline-block;width:1.4em;text-align:left;animation:dots 1.2s steps(4) infinite}
+  @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+  .board{width:min(100%,max(280px,calc(100vh - 340px)));margin:0 auto var(--sp-10)}
+  .board.mini{width:52%}
+  .board svg{display:block;width:100%;height:auto}
+  .sea{fill:#123a5e;stroke:#2c628c;stroke-width:.35}
+  .sea[data-a]{cursor:pointer}
+  svg text{fill:var(--muted);font-size:4px;font-weight:700;text-anchor:middle}
+  .ship,.hit,.miss{pointer-events:none}
+  .hull{fill:#9aa7b8;stroke:#e3e9f1;stroke-width:.5}
+  .deck{fill:#566275;stroke:#566275;stroke-width:.9}
+  .ship.sel .hull{fill:#ffd24a}
+  .ship.down .hull{fill:#6b3540;stroke:#ff6b7a}
+  .hit{fill:#ff5a3c;stroke:#ffd24a;stroke-width:.6}
+  .miss{fill:none;stroke:#cfe8ff;stroke-width:.9}
+  .cap{text-align:center;color:var(--muted);font-size:var(--fs-xs);margin-bottom:var(--sp-6)}
+  #game .btn{margin-bottom:var(--sp-8)}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const LEVELS = ["", "Leicht", "Mittel", "Stark"];
+const isInt = (x, a, b) => Number.isInteger(x) && x >= a && x <= b;
+function makeStore(key, set, cols, cleanGame){
+  const defaults = () => ({ set:{ ...set }, game:null, rec:{ 1:Array(cols).fill(0), 2:Array(cols).fill(0), 3:Array(cols).fill(0), duo:Array(cols).fill(0) } });
+  const St = App.store.create(key, { defaults: defaults(), decode: d => {
+    const out = defaults();
+    if(!d || typeof d !== "object") return out;
+    out.set.cpu = !d.set || d.set.cpu !== false;
+    if(d.set && isInt(d.set.level, 1, 3)) out.set.level = d.set.level;
+    if(d.set && typeof d.set.first === "boolean") out.set.first = d.set.first;
+    for(const k in out.rec){ const a = d.rec && d.rec[k]; if(Array.isArray(a) && a.length === cols) out.rec[k] = a.map(x => Math.max(0, Number(x) || 0)); }
+    if(d.game){ out.game = cleanGame(d.game); if(!out.game) throw new Error("Spielstand"); }
+    return out;
+  }});
+  return { St, defaults };
+}
+function recCard(rec, solo, duo){
+  return App.ui.card("Bilanz", [1,2,3,"duo"].map(k => `<div class="recrow"><div class="grow nm">${k === "duo" ? "Zu zweit" : LEVELS[k]}</div><div class="cols">${
+    rec[k].map((x, i) => `<div class="col"><b>${x}</b><small>${(k === "duo" ? duo : solo)[i]}</small></div>`).join("")}</div></div>`).join(""));
+}
+function setItems(s, extra){
+  const items = [{ type:"switch", title:"Gegen Computer", desc:"Aus: zu zweit an einem Gerät", on:s.cpu, action:"tcpu", label:"Gegen Computer" }];
+  if(s.cpu) items.push({ type:"stepper", title:"Stärke", desc:LEVELS[s.level], value:s.level, dec:"lvdec", inc:"lvinc" }, ...extra);
+  return App.ui.settings(items);
+}
+function setting(a, s){
+  if(a === "tcpu") s.cpu = !s.cpu;
+  else if(a === "tfirst") s.first = !s.first;
+  else if(a === "lvdec") s.level = Math.max(1, s.level - 1);
+  else if(a === "lvinc") s.level = Math.min(3, s.level + 1);
+  else return false;
+  return true;
+}
+const FLEET = [5,4,3,3,2];
+const cellsOf = s => Array.from({length:s.len}, (_, k) => (s.y + (s.v ? k : 0))*10 + s.x + (s.v ? 0 : k));
+const around = i => { const out = [];
+  for(let y=-1;y<=1;y++) for(let x=-1;x<=1;x++){ const r = Math.floor(i/10)+y, c = i%10+x; if(r>=0 && r<10 && c>=0 && c<10) out.push(r*10+c); }
+  return out; };
+/* Schiffe liegen im Brett und berühren sich nicht, auch nicht über Eck */
+function fits(fleet){
+  const taken = new Set();
+  return fleet.every(s => {
+    if(s.x<0 || s.y<0 || s.x + (s.v ? 1 : s.len) > 10 || s.y + (s.v ? s.len : 1) > 10) return false;
+    const c = cellsOf(s);
+    if(c.some(i => taken.has(i))) return false;
+    c.forEach(i => around(i).forEach(n => taken.add(n)));
+    return true;
+  });
+}
+const rnd = n => Math.floor(Math.random()*n);
+function randomFleet(){
+  for(;;){
+    const f = [];
+    for(const len of FLEET) for(let t=0;t<200;t++){
+      const s = { x:rnd(10), y:rnd(10), len, v:Math.random() < .5 };
+      if(fits([...f, s])){ f.push(s); break; }
+    }
+    if(f.length === FLEET.length) return f;
+  }
+}
+const sunk = (s, shots) => cellsOf(s).every(i => shots.includes(i));
+/* Der Computer nutzt nur, was auch ein Mensch sieht: Treffer, Wasser, versenkte Schiffe */
+function cpuPick(fleet, shots, level){
+  const free = [...Array(100).keys()].filter(i => !shots.includes(i));
+  if(level === 1) return free[rnd(free.length)];
+  const blocked = new Set(), hits = new Set(), rest = [];
+  for(const s of fleet){
+    if(sunk(s, shots)) cellsOf(s).forEach(i => around(i).forEach(n => blocked.add(n)));
+    else{ rest.push(s.len); cellsOf(s).filter(i => shots.includes(i)).forEach(i => hits.add(i)); }
+  }
+  const open = i => hits.has(i) || (!blocked.has(i) && !shots.includes(i));
+  const w = Array(100).fill(0);
+  for(const len of (level === 3 ? rest : [2])) for(let i=0;i<100;i++) for(const v of [false,true]){
+    const s = { x:i%10, y:Math.floor(i/10), len, v };
+    if(s.x + (v ? 1 : len) > 10 || s.y + (v ? len : 1) > 10) continue;
+    const c = cellsOf(s);
+    if(!c.every(open)) continue;
+    const n = c.filter(k => hits.has(k)).length;
+    c.forEach(k => w[k] += 1 + 40*n*n);
+  }
+  let best = [], bs = -1;
+  for(const i of free){
+    const s = level === 3 ? w[i] : Math.min(w[i], 1000);
+    if(s > bs){ bs = s; best = [i]; } else if(s === bs) best.push(i);
+  }
+  return best[rnd(best.length)];
+}
+function cleanGame(g){
+  const ship = (s, k) => s && s.len === FLEET[k] && isInt(s.x, 0, 9) && isInt(s.y, 0, 9) && typeof s.v === "boolean";
+  if(typeof g.cpu !== "boolean" || !isInt(g.level, 1, 3) || !isInt(g.ready, 0, 2) || !isInt(g.turn, 0, 1) || !isInt(g.win, -1, 1)) return null;
+  if(!Array.isArray(g.fleets) || g.fleets.length !== 2 || !g.fleets.every(f => Array.isArray(f) && f.length === 5 && f.every(ship) && fits(f))) return null;
+  if(!Array.isArray(g.shots) || g.shots.length !== 2 || !g.shots.every(a => Array.isArray(a) && a.every(i => isInt(i, 0, 99)))) return null;
+  return { cpu:g.cpu, level:g.level, ready:g.ready, turn:g.turn, win:g.win, fleets:g.fleets, shots:g.shots };
+}
+const { St, defaults } = makeStore("schiffe", { cpu:true, level:2 }, 2, cleanGame);
+let D = St.load(), G = null, timer = null, cover = false, pause = false, sel = -1;
+const save = () => St.save(D);
+const cpuTurn = () => G && G.cpu && G.ready === 2 && G.win < 0 && G.turn === 1;
+
+function start(fresh){
+  if(fresh || !D.game || D.game.win >= 0)
+    D.game = { cpu:D.set.cpu, level:D.set.level, ready:0, turn:0, win:-1, fleets:[randomFleet(), randomFleet()], shots:[[],[]] };
+  G = D.game; cover = !G.cpu && G.win < 0; pause = false; sel = -1;
+  save();
+  if(App.screen === "play") paint(); else App.go("play");
+}
+function shoot(i){
+  const p = G.turn, foe = G.fleets[1-p], shots = G.shots[p];
+  if(G.win >= 0 || shots.includes(i)) return;
+  shots.push(i);
+  const ship = foe.find(s => cellsOf(s).includes(i));
+  if(ship){
+    if(sunk(ship, shots)) App.toast(G.cpu && p === 1 ? "Dein Schiff wurde versenkt" : "Versenkt!");
+    if(foe.every(s => sunk(s, shots))){
+      G.win = p;
+      D.rec[G.cpu ? G.level : "duo"][p]++;
+    }
+  }else{
+    G.turn = 1-p;
+    pause = !G.cpu;
+  }
+  save(); paint(); schedule();
+}
+function schedule(){
+  clearTimeout(timer);
+  if(App.screen !== "play" || !cpuTurn()) return;
+  timer = setTimeout(() => { if(App.screen === "play" && cpuTurn()) shoot(cpuPick(G.fleets[0], G.shots[1], G.level)); }, 850);
+}
+function shipSvg(s, cls){
+  const L = s.len*10;
+  const turrets = Array.from({length:s.len-1}, (_, k) => `<circle cx="${10+k*10}" cy="5" r="1.7"/><path d="M${10+k*10} 5h3.4"/>`).join("");
+  return `<g class="ship ${cls || ""}" transform="translate(${10+s.x*10+(s.v ? 10 : 0)} ${10+s.y*10}) rotate(${s.v ? 90 : 0})">
+    <path class="hull" d="M1 5Q3 1.3 8 1.3H${L-7}Q${L-2} 2 ${L-.6} 5Q${L-2} 8 ${L-7} 8.700H8Q3 8.700 1 5Z"/><g class="deck">${turrets}</g></g>`;
+}
+/* fleet: Schiffe des Bretts, shots: Schüsse darauf, show: alle Schiffe sichtbar, act: antippbar */
+function boardSvg(fleet, shots, show, act){
+  let s = "";
+  for(let i=0;i<100;i++) s += `<rect class="sea" x="${10+i%10*10}" y="${10+Math.floor(i/10)*10}" width="10" height="10"${act ? ` data-a="${act}" data-i="${i}"` : ""}/>`;
+  for(let k=0;k<10;k++) s += `<text x="${15+k*10}" y="7">${"ABCDEFGHIJ"[k]}</text><text x="5" y="${17+k*10}">${k+1}</text>`;
+  fleet.forEach((f, k) => { const down = sunk(f, shots); if(show || down) s += shipSvg(f, down ? "down" : act === "move" && k === sel ? "sel" : ""); });
+  const used = new Set(fleet.flatMap(cellsOf));
+  shots.forEach(i => {
+    const x = 15+i%10*10, y = 15+Math.floor(i/10)*10;
+    s += used.has(i) ? `<path class="hit" d="M${x} ${y-4}l1.2 2.700 3-.5-1.8 2.3 1.8 2.3-3-.3-1.2 2.500-1.200-2.500-3 .3 1.800-2.300-1.800-2.300 3 .5z"/>`
+      : `<circle class="miss" cx="${x}" cy="${y}" r="2"/>`;
+  });
+  return `<svg viewBox="0 0 110.5 110.5" role="img" aria-label="Spielfeld">${s}</svg>`;
+}
+function paint(){
+  if(!G || !$("game")) return;
+  const name = p => G.cpu ? (p ? "Computer" : "Du") : "Spieler " + (p+1);
+  const btn = (l, a, k) => App.ui.btn(l, { action:a, block:true, kind:k });
+  const fresh = App.ui.btn("Neues Spiel", { action:"newgame", block:true, kind:"ghost", confirm:G.win < 0 });
+  let h;
+  if(cover){
+    const p = G.ready < 2 ? G.ready : G.turn;
+    h = App.ui.card("Gerät weitergeben", `<p>${name(p)} ist dran. Nicht zuschauen!</p>` + btn("Ich bin " + name(p), "uncover"));
+  }else if(G.ready < 2){
+    h = `<div class="status">${G.cpu ? "Stelle deine Flotte auf" : name(G.ready) + ": Flotte aufstellen"}</div>
+      <div class="board">${boardSvg(G.fleets[G.ready], [], true, "move")}</div>
+      ${App.ui.hint("Schiff antippen und dann das Zielfeld. Nochmal antippen dreht es.")}
+      ${btn("Zufällig verteilen", "shuffle", "ghost")}${btn("Fertig", "ready", "ok")}`;
+  }else{
+    const me = G.cpu ? 0 : pause ? 1-G.turn : G.turn, foe = 1-me, over = G.win >= 0;
+    const aim = over || pause || G.turn === me;
+    const target = boardSvg(G.fleets[foe], G.shots[me], over, aim && !over && !pause ? "shot" : "");
+    const own = boardSvg(G.fleets[me], G.shots[foe], true, "");
+    const left = p => G.fleets[p].filter(s => !sunk(s, G.shots[1-p])).length;
+    const text = over ? (G.cpu ? (G.win === 0 ? "Du hast gewonnen!" : "Computer gewinnt") : name(G.win) + " gewinnt") :
+      pause ? "Wasser!" : G.turn === me ? "Feuer frei auf die Gegner" : "Computer zielt …";
+    h = `<div class="scores">${[me,foe].map(p => `<div class="pl ${!over && G.turn === p ? "on" : ""}"><div class="who"><b>${name(p)}</b><small>${left(p)} Schiffe übrig</small></div></div>`).join("")}</div>
+      <div class="status">${text}</div><div class="board">${aim ? target : own}</div>
+      <div class="cap">${aim ? "Deine Flotte" : "Deine Schüsse"}</div><div class="board mini">${aim ? own : target}</div>
+      ${pause && !over ? btn("Weitergeben", "pass") : ""}`;
+  }
+  $("game").innerHTML = h + fresh;
+}
+function renderPlay(){
+  App.render(App.ui.topbar([], { menu:true, info:true }) + App.ui.header("SCHIFFE VERSENKEN", "", "md") + `<div id="game"></div>`);
+  paint(); schedule();
+}
+function move(i){
+  const fleet = G.fleets[G.ready], hit = fleet.findIndex(s => cellsOf(s).includes(i));
+  if(hit >= 0 && hit !== sel){ sel = hit; return paint(); }
+  if(sel < 0) return;
+  const s = fleet[sel], next = fleet.slice();
+  next[sel] = hit === sel ? { ...s, v:!s.v } : { ...s, x:i%10, y:Math.floor(i/10) };
+  if(fits(next)){ G.fleets[G.ready] = next; save(); paint(); }
+  else App.toast("Da ist kein Platz");
+}
+function renderHome(){
+  const g = D.game;
+  App.render(App.ui.topbar([], { info:true }) + App.ui.header("SCHIFFE VERSENKEN", "Finde die gegnerische Flotte") +
+    App.ui.startBox({ running: !!g && g.win < 0 && (g.ready > 0), newAction:"start" }) +
+    setItems(D.set, []) + recCard(D.rec, ["Siege","Verl."], ["Sp. 1","Sp. 2"]) +
+    App.ui.storageCard([
+      { kind:"resetRecord", run:() => { D.rec = defaults().rec; save(); } },
+      { kind:"clearAll", run:() => { St.remove(); D = defaults(); G = null; } }]));
+}
+const renderRules = () => App.render(App.ui.rules({ sub:"So funktioniert Schiffeversenken", sections:[
+  { h:":target: Ziel", p:"Versenke als Erster **alle fünf Schiffe** des Gegners." },
+  { h:":compass: Flotte", p:"Schiffe mit den Längen **5, 4, 3, 3 und 2**. Sie liegen waagerecht oder senkrecht und berühren sich nicht, auch nicht über Eck." },
+  { h:":tap: Schießen", p:"Tippe auf ein Feld. Nach einem **Treffer** darfst du nochmal, bei **Wasser** ist der Gegner dran." },
+  { h:":bot: Computer", ul:["**Leicht:** schießt zufällig.", "**Mittel:** sucht rund um Treffer weiter.", "**Stark:** berechnet, wo Schiffe am wahrscheinlichsten liegen."] }
+]}));
+App.on((a, el, i) => {
+  if(a === "start" || a === "newgame") start(true);
+  else if(a === "cont") start(false);
+  else if(a === "move") move(i);
+  else if(a === "shuffle"){ G.fleets[G.ready] = randomFleet(); sel = -1; save(); paint(); }
+  else if(a === "ready"){ G.ready = G.cpu ? 2 : G.ready + 1; sel = -1; cover = !G.cpu; save(); paint(); }
+  else if(a === "uncover"){ cover = false; paint(); }
+  else if(a === "pass"){ pause = false; cover = true; paint(); }
+  else if(a === "shot"){ if(!pause && !cpuTurn()) shoot(i); }
+  else if(setting(a, D.set)){ save(); App.refresh(); }
+  else return;
+  return true;
+});
+St.watch(() => { clearTimeout(timer); D = St.load(); G = D.game; App.go("home"); });
+App.screens({ home: renderHome, rules: renderRules, play: renderPlay });
+App.store.check();
+App.go("home");
+</script>
+</body>
+</html>

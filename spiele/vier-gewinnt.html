@@ -1,0 +1,258 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' data:; connect-src 'none'; worker-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>4 Gewinnt</title>
+<script src="../common.js" data-icon="four"></script>
+<style>
+  .recrow{display:flex;align-items:center;gap:var(--sp-12);padding:var(--sp-10) var(--sp-12);background:var(--card2);border:1px solid var(--line);
+    border-radius:var(--r-btn);}
+  .recrow + .recrow{margin-top:var(--sp-8)}
+  .recsep{height:1px;background:var(--line);margin:var(--sp-12) var(--sp-4)}
+  .recrow .nm{font-weight:700;font-size:var(--fs-text)}
+  .recrow .cols{display:flex;gap:var(--sp-14);flex:none}
+  .recrow .col{text-align:center;min-width:46px}
+  .recrow .col b{display:block;font-size:var(--fs-title);font-weight:900;font-variant-numeric:tabular-nums;line-height:1.2}
+  .recrow .col small{display:block;font-size:var(--fs-xxs);letter-spacing:var(--ls-label);color:var(--muted);font-weight:700;text-transform:uppercase}
+  .lastbig .num{font-size:34px;line-height:1.2}
+
+  .scores{display:flex;gap:var(--sp-10);margin-bottom:var(--sp-10)}
+  .pl{flex:1;display:flex;align-items:center;gap:var(--sp-10);background:var(--card);border:1px solid var(--line);
+    border-radius:var(--r-row);padding:var(--sp-8) var(--sp-12);transition:border-color var(--t-fade),box-shadow var(--t-fade)}
+  .pl.on{border-color:var(--a2);box-shadow:0 0 18px var(--glow-a2)}
+  .pl .who{min-width:0;flex:1}
+  .pl .who b{display:block;font-size:var(--fs-text);font-weight:800}
+  .pl .who small{display:block;font-size:var(--fs-xs);color:var(--muted);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .pl .cnt{font-size:var(--fs-stat);font-weight:900;font-variant-numeric:tabular-nums}
+  .status{text-align:center;font-weight:700;font-size:var(--fs-text);color:var(--text-soft);min-height:24px;margin-bottom:var(--sp-10)}
+  .status.think::after{content:"";display:inline-block;width:1.4em;text-align:left;animation:dots 1.2s steps(4) infinite}
+  @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+  .dot{width:26px;height:26px;border-radius:50%;flex:none}
+  .dot.p1{background:#e0213a}.dot.p2{background:#f0a800}
+  .board{width:min(100%,max(280px,calc((100vh - 370px)*1.16)));margin:0 auto var(--sp-14)}
+  .board svg{display:block;width:100%;height:auto;overflow:hidden}
+  .col-hit{cursor:pointer}
+  .fall{animation:fall .45s cubic-bezier(.5,0,1,1)}
+  @keyframes fall{from{transform:translateY(var(--d))}}
+  #end{margin-bottom:var(--sp-10)}
+  @media (prefers-reduced-motion:reduce){.fall{animation:none}}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const LEVELS = ["", "Leicht", "Mittel", "Stark"];
+const isInt = (x, a, b) => Number.isInteger(x) && x >= a && x <= b;
+function makeStore(key, set, cols, cleanGame){
+  const defaults = () => ({ set:{ ...set }, game:null, rec:{ 1:Array(cols).fill(0), 2:Array(cols).fill(0), 3:Array(cols).fill(0), duo:Array(cols).fill(0) } });
+  const St = App.store.create(key, { defaults: defaults(), decode: d => {
+    const out = defaults();
+    if(!d || typeof d !== "object") return out;
+    out.set.cpu = !d.set || d.set.cpu !== false;
+    if(d.set && isInt(d.set.level, 1, 3)) out.set.level = d.set.level;
+    if(d.set && typeof d.set.first === "boolean") out.set.first = d.set.first;
+    for(const k in out.rec){ const a = d.rec && d.rec[k]; if(Array.isArray(a) && a.length === cols) out.rec[k] = a.map(x => Math.max(0, Number(x) || 0)); }
+    if(d.game){ out.game = cleanGame(d.game); if(!out.game) throw new Error("Spielstand"); }
+    return out;
+  }});
+  return { St, defaults };
+}
+function recCard(rec, solo, duo){
+  return App.ui.card("Bilanz", [1,2,3,"duo"].map(k => `<div class="recrow"><div class="grow nm">${k === "duo" ? "Zu zweit" : LEVELS[k]}</div><div class="cols">${
+    rec[k].map((x, i) => `<div class="col"><b>${x}</b><small>${(k === "duo" ? duo : solo)[i]}</small></div>`).join("")}</div></div>`).join(""));
+}
+function setItems(s, extra){
+  const items = [{ type:"switch", title:"Gegen Computer", desc:"Aus: zu zweit an einem Gerät", on:s.cpu, action:"tcpu", label:"Gegen Computer" }];
+  if(s.cpu) items.push({ type:"stepper", title:"Stärke", desc:LEVELS[s.level], value:s.level, dec:"lvdec", inc:"lvinc" }, ...extra);
+  return App.ui.settings(items);
+}
+function setting(a, s){
+  if(a === "tcpu") s.cpu = !s.cpu;
+  else if(a === "tfirst") s.first = !s.first;
+  else if(a === "lvdec") s.level = Math.max(1, s.level - 1);
+  else if(a === "lvinc") s.level = Math.min(3, s.level + 1);
+  else return false;
+  return true;
+}
+const COLS = 7, ROWS = 6, ORDER = [3,2,4,1,5,0,6];
+const NAME = ["", "Rot", "Gelb"];
+const LINES = [];
+for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) for(const [dr,dc] of [[0,1],[1,0],[1,1],[1,-1]]){
+  const y = r + 3*dr, x = c + 3*dc;
+  if(y < ROWS && x >= 0 && x < COLS) LINES.push([0,1,2,3].map(k => (r + k*dr)*COLS + c + k*dc));
+}
+const AT = Array.from({length:42}, (_, i) => LINES.filter(l => l.includes(i)));
+const drop = (b, c) => { for(let r=ROWS-1;r>=0;r--) if(!b[r*COLS+c]) return r*COLS+c; return -1; };
+const winLine = (b, i) => AT[i].find(l => l.every(k => b[k] === b[i]));
+function evaluate(b, p){
+  let s = 0;
+  for(const l of LINES){
+    let m = 0, o = 0;
+    for(const k of l){ if(b[k] === p) m++; else if(b[k]) o++; }
+    if(!o) s += m === 3 ? 50 : m === 2 ? 5 : 0;
+    else if(!m) s -= o === 3 ? 80 : o === 2 ? 5 : 0;
+  }
+  for(let r=0;r<ROWS;r++) if(b[r*COLS+3]) s += b[r*COLS+3] === p ? 6 : -6;
+  return s;
+}
+function score(b, i, p, depth, alpha, beta){
+  b[i] = p;
+  let s;
+  if(winLine(b, i)) s = 100000 + depth;
+  else if(depth <= 1) s = evaluate(b, p);
+  else{
+    let best = -Infinity, a = -beta;
+    for(const c of ORDER){
+      const j = drop(b, c);
+      if(j < 0) continue;
+      best = Math.max(best, score(b, j, 3-p, depth-1, a, -alpha));
+      a = Math.max(a, best);
+      if(a >= -alpha) break;
+    }
+    s = best === -Infinity ? 0 : -best;
+  }
+  b[i] = 0;
+  return s;
+}
+function cpuPick(b, p, level){
+  const moves = ORDER.filter(c => drop(b, c) >= 0);
+  if(level === 1){
+    const win = moves.find(c => score(b, drop(b, c), p, 1, -Infinity, Infinity) >= 100000);
+    return win !== undefined ? win : moves[Math.floor(Math.random()*moves.length)];
+  }
+  let best = moves[0], bs = -Infinity;
+  for(const c of moves){
+    const s = score(b, drop(b, c), p, level === 2 ? 3 : 8, bs, Infinity);
+    if(s > bs){ bs = s; best = c; }
+  }
+  return best;
+}
+function build(g){
+  const b = new Int8Array(42);
+  let win = null, last = -1, winner = 0;
+  for(let n=0;n<g.moves.length;n++){
+    const i = drop(b, g.moves[n]);
+    if(i < 0 || win) return null;
+    b[i] = n%2 + 1; last = i;
+    win = winLine(b, i) || null;
+    if(win) winner = b[i];
+  }
+  return { g, b, last, win, winner, turn: g.moves.length%2 + 1, over: !!win || g.moves.length === 42 };
+}
+function cleanGame(g){
+  if(typeof g.cpu !== "boolean" || !isInt(g.level, 1, 3) || !isInt(g.human, 1, 2) || !Array.isArray(g.moves) || !g.moves.every(m => isInt(m, 0, 6))) return null;
+  const out = { cpu:g.cpu, level:g.level, human:g.human, moves:g.moves.slice(), done:g.done === true };
+  return build(out) ? out : null;
+}
+const { St, defaults } = makeStore("viergewinnt", { cpu:true, level:2, first:true }, 3, cleanGame);
+let D = St.load(), R = null, timer = null;
+const save = () => St.save(D);
+const cpuTurn = () => R && !R.over && R.g.cpu && R.turn !== R.g.human;
+const minMoves = g => g.cpu && g.human === 2 ? 1 : 0;
+
+function tally(delta){
+  const g = R.g, i = !R.winner ? 1 : (g.cpu ? R.winner === g.human : R.winner === 1) ? 0 : 2;
+  const a = D.rec[g.cpu ? g.level : "duo"];
+  a[i] = Math.max(0, a[i] + delta);
+}
+function play(c){
+  if(!R || R.over || drop(R.b, c) < 0) return;
+  R.g.moves.push(c);
+  R = build(R.g);
+  if(R.over && !R.g.done){ R.g.done = true; tally(1); }
+  save(); paint(true); schedule();
+}
+function schedule(){
+  clearTimeout(timer);
+  if(App.screen !== "play" || !cpuTurn()) return;
+  timer = setTimeout(() => { if(App.screen === "play" && cpuTurn()) play(cpuPick(R.b, R.turn, R.g.level)); }, 700);
+}
+function undo(){
+  const g = R.g;
+  if(g.moves.length <= minMoves(g)) return;
+  clearTimeout(timer);
+  if(g.done){ tally(-1); g.done = false; }
+  do g.moves.pop(); while(g.cpu && g.moves.length%2 + 1 !== g.human && g.moves.length > minMoves(g));
+  R = build(g); save(); paint(false); schedule();
+}
+function start(fresh){
+  let rt = !fresh && D.game ? build(D.game) : null;
+  if(!rt || rt.over){
+    D.game = { cpu:D.set.cpu, level:D.set.level, human:D.set.first ? 1 : 2, moves:[], done:false };
+    rt = build(D.game);
+  }
+  R = rt; save(); App.go("play");
+}
+const disc = (x, y, p, cls, style) => `<g class="${cls || ""}" style="${style || ""}"><circle cx="${x}" cy="${y}" r="42" fill="url(#g${p})"/><circle cx="${x}" cy="${y}" r="29" fill="none" stroke="rgba(0,0,0,.18)" stroke-width="5"/></g>`;
+const grad = (id, a, b) => `<radialGradient id="${id}" cx=".35" cy=".3" r=".75"><stop stop-color="${a}"/><stop offset="1" stop-color="${b}"/></radialGradient>`;
+function renderPlay(){
+  const g = R.g, who = p => g.cpu ? (p === g.human ? "Du" : "Computer") : "Spieler " + p;
+  const all = Array.from({length:42}, (_, i) => [i%7*100+50, Math.floor(i/7)*100+50]);
+  App.render(App.ui.topbar([], { menu:true, info:true }) + App.ui.header("4 GEWINNT", "", "md") +
+    `<div class="scores">${[1,2].map(p => `<div class="pl" id="pl${p}"><span class="dot p${p}"></span><div class="who"><b>${NAME[p]}</b><small>${who(p)}</small></div></div>`).join("")}</div>
+    <div class="status" id="status"></div>
+    <div class="board"><svg viewBox="0 0 700 600" role="img" aria-label="Spielfeld">
+      <defs>${grad("g1","#ff8a95","#e0213a")}${grad("g2","#ffe68a","#f0a800")}
+        <mask id="holes"><rect width="700" height="600" fill="#fff"/>${all.map(([x,y]) => `<circle cx="${x}" cy="${y}" r="40" fill="#000"/>`).join("")}</mask></defs>
+      <g id="discs"></g>
+      <rect width="700" height="600" rx="28" fill="#2f55d4" mask="url(#holes)"/>
+      ${all.map(([x,y]) => `<circle cx="${x}" cy="${y}" r="41" fill="none" stroke="#1d3690" stroke-width="5"/>`).join("")}
+      <g id="marks"></g>
+      ${[0,1,2,3,4,5,6].map(c => `<rect class="col-hit" data-a="col" data-i="${c}" x="${c*100}" width="100" height="600" fill="transparent"/>`).join("")}
+    </svg></div><div id="end"></div>${App.ui.gameButtons()}`);
+  paint(false); schedule();
+}
+function paint(animate){
+  if(!R || !$("discs")) return;
+  const xy = i => [i%7*100+50, Math.floor(i/7)*100+50];
+  $("discs").innerHTML = Array.from(R.b, (p, i) => {
+    if(!p) return "";
+    const [x, y] = xy(i), fresh = animate && i === R.last;
+    return disc(x, y, p, fresh ? "fall" : "", fresh ? "--d:-" + (y+60) + "px" : "");
+  }).join("");
+  $("marks").innerHTML = (R.win || (R.last >= 0 ? [R.last] : [])).map(i => { const [x, y] = xy(i);
+    return `<circle cx="${x}" cy="${y}" r="${R.win ? 30 : 9}" fill="${R.win ? "none" : "#fff"}" stroke="#fff" stroke-width="7"/>`; }).join("");
+  const g = R.g;
+  [1,2].forEach(p => $("pl"+p).classList.toggle("on", !R.over && R.turn === p));
+  const result = !R.winner ? "Unentschieden" : !g.cpu ? NAME[R.winner] + " gewinnt" : R.winner === g.human ? "Du hast gewonnen!" : "Computer gewinnt";
+  $("status").textContent = R.over ? result : cpuTurn() ? "Computer denkt …" : g.cpu ? "Du bist dran" : NAME[R.turn] + " ist dran";
+  $("end").innerHTML = R.over ? App.ui.btn("Neue Runde", { action:"newnow", kind:"ok", block:true }) : "";
+  App.ui.updateGameButtons(g.moves.length - minMoves(g), g.moves.length > 0 && !R.over);
+}
+function renderHome(){
+  const rt = D.game ? build(D.game) : null;
+  App.render(App.ui.topbar([], { info:true }) + App.ui.header("4 GEWINNT", "Vier in einer Reihe gewinnen") +
+    App.ui.startBox({ running: !!rt && rt.g.moves.length > 0 && !rt.over, newAction:"start" }) +
+    setItems(D.set, [{ type:"switch", title:"Ich beginne", desc:"Rot beginnt", on:D.set.first, action:"tfirst", label:"Ich beginne" }]) +
+    recCard(D.rec, ["Siege","Remis","Verl."], ["Rot","Remis","Gelb"]) +
+    App.ui.storageCard([
+      { kind:"resetRecord", run:() => { D.rec = defaults().rec; save(); } },
+      { kind:"clearAll", run:() => { St.remove(); D = defaults(); R = null; } }]));
+}
+const renderRules = () => App.render(App.ui.rules({ sub:"So funktioniert 4 Gewinnt", sections:[
+  { h:":target: Ziel", p:"Bilde als Erster eine Reihe aus **vier Steinen** deiner Farbe: waagerecht, senkrecht oder diagonal." },
+  { h:":tap: Ein Zug", p:"Tippe auf eine Spalte. Der Stein fällt auf das unterste freie Feld. **Rot beginnt.**" },
+  { h:":flag: Ende", p:"Ist das Brett voll und niemand hat vier in einer Reihe, ist es unentschieden." },
+  { h:":bot: Computer", ul:["**Leicht:** spielt zufällig, nutzt aber eigene Siegchancen.", "**Mittel:** denkt wenige Züge voraus.", "**Stark:** denkt acht Züge voraus."] }
+]}));
+App.on((a, el, i) => {
+  if(a === "start" || a === "newgame" || a === "newnow") start(true);
+  else if(a === "cont") start(false);
+  else if(a === "undo") undo();
+  else if(a === "col"){ if(!cpuTurn()) play(i); }
+  else if(setting(a, D.set)){ save(); App.refresh(); }
+  else return;
+  return true;
+});
+St.watch(() => { clearTimeout(timer); D = St.load(); R = D.game ? build(D.game) : null; App.go("home"); });
+App.screens({ home: renderHome, rules: renderRules, play: renderPlay });
+App.store.check();
+App.go("home");
+</script>
+</body>
+</html>
